@@ -48,7 +48,7 @@ Relation to the roadmap: second task of Sprint 1. Specs 05 to 28 import from `er
 15. `CORPUS_DIR` must exist and be a directory, and is stored resolved (absolute, symlinks followed).
 16. `CORPUS_DIR` is refused (`ConfigError`) if it is a filesystem root (its parent equals itself) or equals the user's home folder.
 17. `INDEX_DIR` need not exist yet (ingestion creates it, spec 10), but if it exists it must be a directory. It is stored resolved.
-18. `INDEX_DIR` is refused if it is a filesystem root, the user's home folder or the project root, or if it is the same folder as `CORPUS_DIR`, inside it, or contains it. Ingestion replaces the index on every full rebuild, so it must never overlap the documents (inferred).
+18. `INDEX_DIR` is refused if it is a filesystem root, or is, or contains, the user's home folder or the project root; and if it is the same folder as `CORPUS_DIR`, inside it, or contains it. Ingestion replaces the index on every full rebuild, so it must never overlap the documents, nor be an ancestor of folders it could wipe (inferred; "or contains" added after the spec 02 review).
 19. No limit appears as an inline number elsewhere in `src/`.
 20. `tests/test_errors.py` checks the inheritance tree, the builtin-name rule, the docstrings, the `iterations` attribute and that `raise ... from exc` keeps the cause. `tests/test_config.py` uses a monkeypatched environment or an explicit mapping, never a real `.env`, and covers: defaults; each override; missing and whitespace-only required values; non-numeric, zero and negative limits; the zero-allowed settings; each cross-field rule; relative and absolute paths; a corpus that is a file, missing, a filesystem root or the home folder; an index folder that is missing (accepted), a file, the project root, inside the corpus, containing the corpus, or equal to it; and that no message or `repr(Settings)` contains a value.
 
@@ -130,7 +130,9 @@ Raises `ConfigError` only. Reads the filesystem only to resolve and check the co
 - Very large numeric overrides: accepted (no upper bound), since no source states one.
 - Case differences of Windows paths do not defeat the home-folder, overlap or project-root checks (compare resolved paths with `os.path.normcase`).
 - `INDEX_DIR` that is a symlink: the resolved target is checked, so a link into the corpus is refused.
-- An empty `EMBEDDING_API_KEY` is treated as not set.
+- An empty `EMBEDDING_API_KEY` is treated as not set. A blank numeric override (`TOP_K=`) is likewise treated as not set and uses the default.
+- A path that cannot be resolved or inspected (NUL byte, symlink loop, permissions, unknown home folder): `ConfigError` naming only the variable; the underlying `OSError`/`ValueError` is not chained, because its text carries a host path or the raw value.
+- A numeric parse failure is raised `from None` for the same reason: the `ValueError` text contains the raw value.
 
 ## 10. Open Questions and Assumptions
 
