@@ -96,6 +96,7 @@ Ingestion (run on purpose)                    Agent (answers questions)
 │       ├── embeddings.py     # EmbeddingClient protocol, fastembed-based embedder, build_embedding_client
 │       ├── store.py          # VectorStore protocol, SQLite store (sqlite3 + numpy), index metadata (embedder + chunking)
 │       ├── logtext.py        # log-safe text sanitization (queries and document names are untrusted)
+│       ├── text.py           # clean_text: strip control/invisible chars, collapse whitespace, cap length (stdlib only)
 │       ├── config.py         # env loading, Settings, defaults (limits, timeout, retries, chunking, top-k)
 │       ├── errors.py         # RagError hierarchy
 │       ├── models.py         # shared data types: Message, ToolRequest, ToolResult, ToolSchema, LLMResponse,
@@ -112,9 +113,8 @@ Ingestion (run on purpose)                    Agent (answers questions)
 │       │   ├── format.py     # render hits as capped, cleaned observation text with source references
 │       │   └── citations.py  # build citations only from hits retrieved in this run
 │       └── tools/
-│           ├── __init__.py   # build_default_registry(settings, ...) -> ToolRegistry
+│           ├── __init__.py   # build_default_registry(settings, embedder, store, *, budget=None, citations=None) -> ToolRegistry
 │           ├── registry.py   # ToolRegistry, ToolFunction, jsonschema validation
-│           ├── _text.py      # clean_text: strip control/invisible chars, collapse whitespace, cap length
 │           └── search_documents.py  # build_search_documents_tool: schema + handler, MAX_SEARCHES accounting
 ├── tests/
 │   ├── __init__.py
@@ -165,16 +165,16 @@ Items marked "(planned)" and the module list above are a starting point. Add a m
 | `ingest/discover.py` | Walk the corpus root, keep supported file types, resolve each path and require `Path.is_relative_to(corpus_root)`, refuse links leaving the corpus | `config`, `errors`, stdlib | `agent`, `llm`, `tools`, `retrieval` |
 | `ingest/loaders.py` | Extract text per file/page with size and page caps; skip corrupt, encrypted, scanned or empty files with a logged reason (`IngestError` per file) | `pypdf`, `models`, `errors`, `logtext` | `agent`, `llm`, `tools`, `retrieval` |
 | `ingest/chunker.py` | `chunk_text`: split by `CHUNK_SIZE` with `CHUNK_OVERLAP`, no empty chunks, keep source/page, stable unique chunk IDs | `models`, stdlib | everything else in the package |
-| `ingest/indexer.py` | Clean chunk text, embed in bounded batches, write to the store, return an `IngestReport` (indexed, skipped, why) | `embeddings`, `store`, `tools._text` or a shared clean helper, `models`, `errors`, `logtext` | `agent`, `llm`, `tools`, `retrieval` |
+| `ingest/indexer.py` | Clean chunk text, embed in bounded batches, write to the store, return an `IngestReport` (indexed, skipped, why) | `embeddings`, `store`, `text`, `models`, `errors`, `logtext` | `agent`, `llm`, `tools`, `retrieval` |
 | `retrieval/search.py` | Embed the query, query the store, apply `TOP_K` and the relevance threshold, return `SearchHit` objects | `embeddings`, `store`, `models`, `errors` | `agent`, `llm`, `ingest` |
-| `retrieval/format.py` | Render hits as cleaned, capped text with corpus-relative source and page/chunk reference and a truncation marker | `models`, `tools._text` or a shared clean helper | `agent`, `llm`, `ingest` |
+| `retrieval/format.py` | Render hits as cleaned, capped text with corpus-relative source and page/chunk reference and a truncation marker | `models`, `text`, `logtext` | `agent`, `llm`, `ingest`, `tools` |
 | `retrieval/citations.py` | Build `Citation` objects only from hits retrieved in this run | `models` | everything else in the package |
 | `logtext.py` | `safe_log_text`: sanitize untrusted strings (queries, document names) for single-line, bounded logging | stdlib | `agent`, `llm`, `tools`, `cli` |
 | `models.py` | Shared data types (`Message`, `ToolRequest`, `ToolResult`, `ToolSchema`, `LLMResponse`, `Chunk`, `SearchHit`, `Citation`) | stdlib | everything else in the package |
 | `tools/registry.py` | `ToolRegistry` and `ToolFunction`: store schemas/handlers, look up by name, validate arguments with `jsonschema.Draft202012Validator`, convert failures to `ToolError` subclasses | `jsonschema`, `models`, `errors` | `agent`, `llm`, individual tool modules |
-| `tools/__init__.py` | `build_default_registry(settings, ...) -> ToolRegistry` (registers only `search_documents`) | `tools.registry`, `tools.search_documents`, `config` | `agent`, `llm`, `ingest` |
-| `tools/search_documents.py` | `build_search_documents_tool`: JSON schema, handler that calls `retrieval`, counts searches against `MAX_SEARCHES`, returns no-hit as a normal observation | `models`, `errors`, `retrieval`, `tools._text`, `tools.registry` (`ToolFunction`) | `agent`, `llm`, `ingest`, `config` |
-| `tools/_text.py` | `clean_text`: drop control and invisible characters, collapse whitespace, cap length with truncation marker | stdlib | everything else in the package |
+| `tools/__init__.py` | `build_default_registry(settings, embedder, store, *, budget=None, citations=None) -> ToolRegistry` (registers only `search_documents`) | `tools.registry`, `tools.search_documents`, `retrieval.citations`, `config` (`embeddings`, `store` typing-only) | `agent`, `llm`, `ingest`, `scripts` |
+| `tools/search_documents.py` | `build_search_documents_tool`: JSON schema, handler that calls `retrieval`, counts searches against `MAX_SEARCHES`, returns no-hit as a normal observation | `models`, `errors`, `retrieval`, `text`, `tools.registry` (`ToolFunction`) | `agent`, `llm`, `ingest`, `config` |
+| `text.py` | `clean_text`: drop control and invisible characters, collapse whitespace, cap length with truncation marker. Top-level so `ingest`, `retrieval` and `tools` can all import it without an import cycle through `tools/__init__.py` | stdlib | nothing else in the package (it must stay importable by every module) |
 | `config.py` | Load `.env` via `dotenv_values`, expose immutable `Settings` (API keys with `repr=False`) and defaults (`MAX_ITERATIONS=10`, `MAX_OBSERVATION_CHARS=8000`, LLM/embedding timeout `30.0` s, retries `2`, plus `MAX_SEARCHES`, `TOP_K`, `CHUNK_SIZE`, `CHUNK_OVERLAP`, `MAX_CHUNK_CHARS` once chosen); validate `CORPUS_DIR` and `INDEX_DIR` | stdlib, `python-dotenv`, `errors` | everything else in the package |
 | `errors.py` | Exception hierarchy (`RagError`, `ToolError`, `UnknownToolError`, `InvalidArgumentsError`, `ToolExecutionError`, `LLMError`, `APIError`, `RateLimitError`, `LLMTimeoutError`, `EmbeddingError`, `IngestError`, `RetrievalIndexError`, `MaxIterationsError`, `ConfigError`) | nothing | everything else in the package |
 
