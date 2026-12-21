@@ -2,3 +2,5 @@ python-dotenv==1.2.4
 fastembed==0.9.1
 numpy==2.2.6
 pypdf==7.4.2
+# jsonschema over pydantic: tool schemas are already JSON schemas sent to the model.
+jsonschema==4.26.0

@@ -45,6 +45,7 @@ Retrieval stack decided on 2026-12-21 (reasons, risks and "revisit when" lines i
 - Embedding model: local `fastembed==0.9.1` with `BAAI/bge-small-en-v1.5` (384-d, ONNX on CPU). Document text never leaves the machine and no `EMBEDDING_API_KEY` is needed
 - Vector store: stdlib `sqlite3` + `numpy==2.2.6`, one `.db` file in `INDEX_DIR` holding chunks, vectors and the index manifest (embedding model, vector size, chunking settings)
 - PDF text extractor: `pypdf==7.4.2`
+- Tool argument validation: `jsonschema==4.26.0` (over pydantic, because tool schemas are already JSON schemas sent to the model)
 - Runtime dependencies in `requirements.txt` and dev dependencies in `requirements-dev.txt`, with pinned versions added only when a feature needs them (`pytest`, `ruff`, `mypy`, `jsonschema`, `python-dotenv`, `httpx` are the likely baseline, as in earlier projects)
 - A small, git-ignored `data/` corpus for manual and live runs; pytest `tmp_path` corpora and indexes (with a fake embedder) for offline tests
 
