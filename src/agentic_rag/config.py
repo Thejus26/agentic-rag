@@ -27,6 +27,10 @@ DEFAULT_EMBEDDING_TIMEOUT_SECONDS = 30.0
 DEFAULT_EMBEDDING_MAX_RETRIES = 2
 DEFAULT_MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 
+# Texts per call into the embedding model. A module constant, not an env setting: it only trades
+# memory for speed, and the right value depends on the model, not on the user's deployment.
+EMBEDDING_BATCH_SIZE = 32
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -63,6 +67,15 @@ def _find_project_root() -> Path:
         if (candidate / "pyproject.toml").is_file():
             return candidate
     raise ConfigError("Could not locate project root containing pyproject.toml.")
+
+
+def default_model_cache_dir() -> Path:
+    """Return the default folder for downloaded embedding model files (``data/model-cache``).
+
+    It lives under the git-ignored ``data/`` folder, not the temp folder, so Windows cleanup
+    cannot remove a 60 MB model between runs.
+    """
+    return _find_project_root() / "data" / "model-cache"
 
 
 def _require_str(env: Mapping[str, str], name: str) -> str:

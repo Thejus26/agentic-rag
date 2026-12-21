@@ -4,7 +4,7 @@
 - **Component**: Architecture, Repository Layout & Module Organization
 - **Reference Documents**: [`project-overview.md`](project-overview.md), [`coding-standards.md`](coding-standards.md), [`code-build.md`](code-build.md), [`ai-interaction.md`](ai-interaction.md)
 - **Target Architecture**: Small Python 3.10+ package with a hand-written tool-calling loop (no framework), reusing the core loop from `01-tool-calling-assistant`, plus a separate ingestion pipeline that builds a vector index and a read-only `search_documents` tool over it
-- **Status**: Proposed layout. No code exists yet. Module names, the store and the embedding provider are provisional until the open questions in `project-overview.md` are settled. Update this file whenever a module is added, moved, or removed.
+- **Status**: Proposed layout. No code exists yet. The embedder (`fastembed`), the store (`sqlite3` + `numpy`) and the PDF extractor (`pypdf`) are decided (`docs/retrieval-decisions.md`); the LLM provider and some module names are provisional until the remaining open questions in `project-overview.md` are settled. Update this file whenever a module is added, moved, or removed.
 
 ---
 
@@ -48,7 +48,7 @@ Ingestion (run on purpose)                    Agent (answers questions)
              |                                             +-------+-----------------+
              |                                                     |
 +------------v-----------------------------------------------------v-----------------+
-|  embeddings.py (EmbeddingClient)   store.py (VectorStore: index folder on disk)     |
+|  embeddings.py (EmbeddingClient)   store.py (VectorStore: .db file on disk)         |
 +------------------------------------------------+------------------------------------+
                                                  |
 +------------------------------------------------v------------------------------------+
@@ -93,8 +93,8 @@ Ingestion (run on purpose)                    Agent (answers questions)
 │       ├── cli.py            # entry point; the only library module that prints or prompts
 │       ├── agent.py          # SYSTEM_PROMPT + Agent tool-calling loop (agentic retrieval)
 │       ├── llm.py            # LLMClient protocol, one concrete provider client, build_llm_client
-│       ├── embeddings.py     # EmbeddingClient protocol, concrete embedder, build_embedding_client
-│       ├── store.py          # VectorStore protocol, concrete store, index metadata (embedder + chunking)
+│       ├── embeddings.py     # EmbeddingClient protocol, fastembed-based embedder, build_embedding_client
+│       ├── store.py          # VectorStore protocol, SQLite store (sqlite3 + numpy), index metadata (embedder + chunking)
 │       ├── logtext.py        # log-safe text sanitization (queries and document names are untrusted)
 │       ├── config.py         # env loading, Settings, defaults (limits, timeout, retries, chunking, top-k)
 │       ├── errors.py         # RagError hierarchy
@@ -160,10 +160,10 @@ Items marked "(planned)" and the module list above are a starting point. Add a m
 | `cli.py` | Parse CLI args, configure logging on `stderr`, check the index is usable at startup, wire `Settings`, `ToolRegistry`, `LLMClient`, `EmbeddingClient`, `VectorStore` and `Agent`, run single or interactive mode, map errors to exit codes | `agent`, `llm`, `embeddings`, `store`, `tools` (`build_default_registry`), `config`, `errors` | `ingest`, individual tool modules |
 | `agent.py` | Keep immutable message `history`, expose `SYSTEM_PROMPT`, call the LLM, dispatch tool requests sequentially, enforce `max_iterations`, stop on a final answer, catch `ToolError` and truncate observations, log one line per step/call. Never forces or skips a search | `llm` (`LLMClient`), `logtext`, `models`, `tools.registry`, `errors` | `cli`, `config`, `ingest`, `store`, individual tool modules |
 | `llm.py` | `LLMClient` protocol, the concrete provider client and `build_llm_client`: build requests, enforce timeout and 5 MB response cap, bounded retries, secret-safe error mapping | `httpx`, `models`, `config`, `errors` | `agent`, `tools`, `retrieval` |
-| `embeddings.py` | `EmbeddingClient` protocol, the concrete embedder and `build_embedding_client`: embed batches of text with timeout, retries and secret-safe errors (or a local model, if chosen) | `httpx` or the embedding package, `models`, `config`, `errors` | `agent`, `tools`, `retrieval`, `ingest` |
-| `store.py` | `VectorStore` protocol and the concrete store: add chunks with vectors, query by vector, persist to `INDEX_DIR`, record and check embedding model name and chunking settings (`RetrievalIndexError` on mismatch) | the store package, `models`, `config`, `errors` | `agent`, `llm`, `tools` |
+| `embeddings.py` | `EmbeddingClient` protocol, the concrete embedder and `build_embedding_client`: embed batches of text with timeout, retries and secret-safe errors. The chosen embedder is local (`fastembed`, `BAAI/bge-small-en-v1.5`), so there is no network call and no API key | `fastembed`, `numpy`, `models`, `config`, `errors` | `agent`, `tools`, `retrieval`, `ingest` |
+| `store.py` | `VectorStore` protocol and the concrete SQLite store (stdlib `sqlite3` + `numpy`, one `.db` file in `INDEX_DIR`): add chunks with vectors, query by vector (exact cosine), record and check embedding model name and chunking settings (`RetrievalIndexError` on mismatch) | `sqlite3`, `numpy`, `models`, `config`, `errors` | `agent`, `llm`, `tools` |
 | `ingest/discover.py` | Walk the corpus root, keep supported file types, resolve each path and require `Path.is_relative_to(corpus_root)`, refuse links leaving the corpus | `config`, `errors`, stdlib | `agent`, `llm`, `tools`, `retrieval` |
-| `ingest/loaders.py` | Extract text per file/page with size and page caps; skip corrupt, encrypted, scanned or empty files with a logged reason (`IngestError` per file) | PDF library, `models`, `errors`, `logtext` | `agent`, `llm`, `tools`, `retrieval` |
+| `ingest/loaders.py` | Extract text per file/page with size and page caps; skip corrupt, encrypted, scanned or empty files with a logged reason (`IngestError` per file) | `pypdf`, `models`, `errors`, `logtext` | `agent`, `llm`, `tools`, `retrieval` |
 | `ingest/chunker.py` | `chunk_text`: split by `CHUNK_SIZE` with `CHUNK_OVERLAP`, no empty chunks, keep source/page, stable unique chunk IDs | `models`, stdlib | everything else in the package |
 | `ingest/indexer.py` | Clean chunk text, embed in bounded batches, write to the store, return an `IngestReport` (indexed, skipped, why) | `embeddings`, `store`, `tools._text` or a shared clean helper, `models`, `errors`, `logtext` | `agent`, `llm`, `tools`, `retrieval` |
 | `retrieval/search.py` | Embed the query, query the store, apply `TOP_K` and the relevance threshold, return `SearchHit` objects | `embeddings`, `store`, `models`, `errors` | `agent`, `llm`, `ingest` |
@@ -271,7 +271,7 @@ When a feature adds, moves or removes a module, update sections 2 and 3 in the s
 
 Open decisions from `project-overview.md` that will change this file once settled:
 - **Which documents form the corpus**: affects `ingest/loaders.py` (supported file types) and the sample data in `data/corpus/`.
-- **Embedding model and vector store**: affects `embeddings.py`, `store.py`, `requirements.txt`, and whether the index is a file or a folder. Record the decision in `docs/retrieval-decisions.md`.
+- **Embedding model and vector store**: **Resolved** on 2026-12-21 (local `fastembed`, `sqlite3` + `numpy` single `.db` index file, `pypdf`; see `docs/retrieval-decisions.md`). Reversing any of them changes `embeddings.py`, `store.py` or `ingest/loaders.py`, `requirements.txt`, and needs an index rebuild.
 - **Chunk size, overlap and default `TOP_K`**: the limits in `config.py` and `ingest/chunker.py`.
 - **How the relevance self-check works** (model judges inside the loop, or a separate grading call): may add a module under `retrieval/` and a line in `SYSTEM_PROMPT`.
 - **Which LLM provider and model**: affects `llm.py`, `.env.example` and `docs/llm-provider.md`.

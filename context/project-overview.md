@@ -40,10 +40,11 @@ For example: "What did I decide about the Q3 budget?" The agent searches, sees t
 - Agent frameworks (LangGraph, CrewAI, LangChain, LlamaIndex, etc.)
 
 ## Stack
-To confirm when starting (see open questions):
+Retrieval stack decided on 2026-12-21 (reasons, risks and "revisit when" lines in `docs/retrieval-decisions.md`); the LLM provider is still open (see open questions):
 - Python 3.10+, hand-written tool-calling loop in `src/agentic_rag/` (no agent framework), reusing the loop from projects 01 and 02
-- An embedding model and a vector store (e.g. Chroma, FAISS, or a SQLite-based store)
-- A PDF text extractor
+- Embedding model: local `fastembed==0.9.1` with `BAAI/bge-small-en-v1.5` (384-d, ONNX on CPU). Document text never leaves the machine and no `EMBEDDING_API_KEY` is needed
+- Vector store: stdlib `sqlite3` + `numpy==2.2.6`, one `.db` file in `INDEX_DIR` holding chunks, vectors and the index manifest (embedding model, vector size, chunking settings)
+- PDF text extractor: `pypdf==7.4.2`
 - Runtime dependencies in `requirements.txt` and dev dependencies in `requirements-dev.txt`, with pinned versions added only when a feature needs them (`pytest`, `ruff`, `mypy`, `jsonschema`, `python-dotenv`, `httpx` are the likely baseline, as in earlier projects)
 - A small, git-ignored `data/` corpus for manual and live runs; pytest `tmp_path` corpora and indexes (with a fake embedder) for offline tests
 
@@ -58,8 +59,8 @@ To confirm when starting (see open questions):
 
 ## Open questions
 - Which documents form the corpus?
-- Embedding model and vector store choice? (local vs. hosted, persistence, cost)
-- Chunk size and overlap, and the default `TOP_K`?
+- **Resolved**: Embedding model and vector store choice? Local `fastembed` + `BAAI/bge-small-en-v1.5`, `sqlite3` + `numpy`, `pypdf`. See `docs/retrieval-decisions.md`.
+- **Provisional**: Chunk size and overlap, and the default `TOP_K`? Starting values are `CHUNK_SIZE=1000`, `CHUNK_OVERLAP=200`, `TOP_K=5` (see `docs/retrieval-decisions.md`); spec 25 fixes them by measurement.
 - How should the relevance self-check work: a separate model call that grades the hits, or the main model judging inside the loop?
 - Which LLM provider and model for the agent loop?
 - Which test questions and expected answers make the basic-vs-agentic comparison fair?

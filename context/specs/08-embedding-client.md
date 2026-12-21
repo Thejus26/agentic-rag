@@ -3,7 +3,8 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 2 > Task 2.4 (subtasks 2.4.1 to 2.4.4)
 - **Branch**: `feature/embedding-client`
 - **Estimate**: 7 h
-- **Status**: Not started
+- **Status**: In progress (code and tests done, awaiting review)
+- **Decision applied (2026-12-21)**: spec 05 chose the local `fastembed` model, so requirements 6 to 9 (hosted) are dropped and 10 to 11 (local) apply. No `httpx`, API key, retries or response cap. In requirements 5 and 12, "embedding API" reads "embedding model"; messages are `could not load the embedding model`, `the embedding model failed`, `malformed reply from the embedding model`, `embedding size changed`. `build_embedding_client(settings, *, cache_dir=None)` has no `http_client`; `cache_dir` defaults to `data/model-cache`. `EMBEDDING_BATCH_SIZE = 32`.
 
 ## 1. Overview
 
@@ -125,6 +126,9 @@ Raises: `EmbeddingError` (all failures), `ValueError` (empty text).
 - **Assumption**: `dimension` is learned from the first reply, with one probe call if it is read earlier. An alternative is a fixed table of model sizes, or a `EMBEDDING_DIMENSION` setting; either would change spec 02.
 - **Assumption**: `EMBEDDING_BATCH_SIZE` is a module constant added to `config.py` by this spec. Spec 02 has no batch size setting, so spec 02 gains one constant when this is implemented.
 - **Assumption**: when `EMBEDDING_API_KEY` is not set, the LLM key is reused. Spec 05 may make the separate key required.
+- **Risk, for spec 12 and spec 10 (found in review, 2026-12-21)**: the first `embed` call loads the model and, if the cache is empty, downloads about 63 MB and creates `data/model-cache`. If that first call is a search, the agent path would download and write files, against "ingestion is separate" and "no network at embed time". Decide there: ingest warms the cache and the CLI checks for it, or the client gets an opt-in no-download mode (whether `fastembed` supports `local_files_only` is unverified).
+- **Risk, for docs (spec 28)**: the model download has no timeout or retry owned by this module (it relies on the download library). `embedding_timeout_seconds`, `embedding_max_retries` and `max_response_bytes` are unused by the local client; consider removing them from spec 02 later.
+- **Rule for specs 10, 12 and 22**: the `__cause__` of an `EmbeddingError` is not sanitized (it can hold the cache path, a URL or batch text). Never log it with `logger.exception` or `exc_info=True` to a model-visible or shared sink. Spec 22 should pass `cache_dir` to `build_embedding_client` explicitly, because the default needs `pyproject.toml` and raises `ConfigError` without it.
 - **Assumption**: the protocol names (`model_name`, `dimension`) match the `FakeEmbedder` in spec 03, which marked them provisional. If they change here, spec 03 changes.
 
 ## 11. Milestones
