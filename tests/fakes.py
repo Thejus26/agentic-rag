@@ -9,7 +9,9 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from agentic_rag.models import LLMResponse, Message, ToolRequest, ToolSchema
+from agentic_rag.errors import IngestError, RetrievalIndexError
+from agentic_rag.models import Chunk, LLMResponse, Message, SearchHit, ToolRequest, ToolSchema
+from agentic_rag.store import IndexMetadata
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
@@ -157,3 +159,69 @@ def assert_history_valid(messages: Sequence[Message]) -> None:
 
     if pending_ids:
         raise AssertionError(f"Unanswered tool request(s) at end of history: {pending_ids[0]!r}")
+
+
+class InMemoryVectorStore:
+    """In-memory VectorStore test double (no disk I/O; save() is a no-op)."""
+
+    def __init__(self, metadata: IndexMetadata) -> None:
+        self._metadata = metadata
+        self._chunks: list[Chunk] = []
+        self._vectors: list[list[float]] = []
+        self._seen_ids: set[str] = set()
+
+    @property
+    def metadata(self) -> IndexMetadata:
+        return self._metadata
+
+    def count(self) -> int:
+        return len(self._chunks)
+
+    def add(self, chunks: Sequence[Chunk], vectors: Sequence[Sequence[float]]) -> None:
+        if len(chunks) != len(vectors):
+            raise ValueError("chunks and vectors must have the same length")
+        batch_ids: set[str] = set()
+        validated: list[list[float]] = []
+        dim = self._metadata.dimension
+        for chunk, vec in zip(chunks, vectors, strict=True):
+            if chunk.id in self._seen_ids or chunk.id in batch_ids:
+                raise IngestError("duplicate chunk id")
+            batch_ids.add(chunk.id)
+            if len(vec) != dim:
+                raise ValueError("vector length does not match index dimension")
+            vec_list = [float(x) for x in vec]
+            if not all(math.isfinite(x) for x in vec_list):
+                raise ValueError("vector contains non-finite values")
+            validated.append(vec_list)
+        self._chunks.extend(chunks)
+        self._vectors.extend(validated)
+        self._seen_ids.update(batch_ids)
+
+    def query(self, vector: Sequence[float], top_k: int) -> list[SearchHit]:
+        if top_k < 1:
+            raise ValueError("top_k must be >= 1")
+        if len(vector) != self._metadata.dimension:
+            raise RetrievalIndexError("vector size does not match the index")
+        q = [float(x) for x in vector]
+        if not all(math.isfinite(x) for x in q):
+            raise ValueError("query vector contains non-finite values")
+        if not self._chunks:
+            return []
+        q_norm = math.sqrt(sum(x * x for x in q))
+        scored: list[tuple[float, str, Chunk]] = []
+        for chunk, vec in zip(self._chunks, self._vectors, strict=True):
+            if q_norm == 0.0:
+                score = 0.0
+            else:
+                v_norm = math.sqrt(sum(x * x for x in vec))
+                if v_norm == 0.0:
+                    score = 0.0
+                else:
+                    dot = sum(a * b for a, b in zip(q, vec, strict=True))
+                    score = max(-1.0, min(1.0, dot / (q_norm * v_norm)))
+            scored.append((round(score, 12) + 0.0, chunk.id, chunk))
+        scored.sort(key=lambda item: (-item[0], item[1]))
+        return [SearchHit(chunk=c, score=s) for s, _, c in scored[:top_k]]
+
+    def save(self) -> None:
+        return None
