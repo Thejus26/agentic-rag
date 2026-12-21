@@ -1,0 +1,96 @@
+"""Hand-written PDF byte builders and link helpers for offline tests."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+
+def make_dir_link(link: Path, target: Path) -> None:
+    """Create a directory junction (Windows) or symlink; skip the test if the OS refuses."""
+    if os.name == "nt":
+        res = subprocess.run(  # noqa: S603
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            pytest.skip(f"OS does not allow creating junction: {res.stderr.strip()}")
+    else:
+        try:
+            link.symlink_to(target, target_is_directory=True)
+        except OSError as exc:
+            pytest.skip(f"OS does not allow creating symlink: {exc}")
+
+
+def make_file_link(link: Path, target: Path) -> None:
+    """Create a file symlink; skip the test if the OS or user rights refuse."""
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"OS does not allow creating a file symlink: {exc}")
+
+
+def _pdf_escape(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def build_pdf_bytes(pages: list[str]) -> bytes:
+    """Build a minimal valid PDF with one page per entry in *pages*."""
+    objects: list[bytes] = []
+
+    # 1: Catalog
+    objects.append(b"<< /Type /Catalog /Pages 2 0 R >>")
+    # 2: Pages (kids filled in below)
+    page_obj_ids = [4 + 2 * i for i in range(len(pages))]
+    kids = " ".join(f"{pid} 0 R" for pid in page_obj_ids)
+    objects.append(f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>".encode("ascii"))
+    # 3: Font
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+
+    for i, text in enumerate(pages):
+        content_id = 5 + 2 * i
+        # Page object
+        objects.append(
+            (
+                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                f"/Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>"
+            ).encode("ascii")
+        )
+        # Content stream
+        if text:
+            stream = f"BT /F1 12 Tf 72 720 Td ({_pdf_escape(text)}) Tj ET".encode("latin-1")
+        else:
+            stream = b""
+        objects.append(
+            f"<< /Length {len(stream)} >>\nstream\n".encode("ascii") + stream + b"\nendstream"
+        )
+
+    parts: list[bytes] = [b"%PDF-1.4\n"]
+    offsets: list[int] = [0]
+    for idx, obj in enumerate(objects, start=1):
+        offsets.append(sum(len(p) for p in parts))
+        parts.append(f"{idx} 0 obj\n".encode("ascii") + obj + b"\nendobj\n")
+
+    xref_offset = sum(len(p) for p in parts)
+    parts.append(f"xref\n0 {len(objects) + 1}\n".encode("ascii"))
+    parts.append(b"0000000000 65535 f \n")
+    for off in offsets[1:]:
+        parts.append(f"{off:010d} 00000 n \n".encode("ascii"))
+
+    parts.append(
+        (
+            f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+            f"startxref\n{xref_offset}\n%%EOF\n"
+        ).encode("ascii")
+    )
+    return b"".join(parts)
+
+
+def build_scanned_pdf_bytes(num_pages: int = 1) -> bytes:
+    """Build a valid PDF whose pages contain no extractable text."""
+    return build_pdf_bytes(["" for _ in range(num_pages)])
