@@ -8,12 +8,26 @@ from pathlib import Path
 
 import pytest
 
+from agentic_rag.config import Settings, load_settings
 from agentic_rag.embeddings import EmbeddingClient
 from agentic_rag.ingest.chunker import chunk_text
 from agentic_rag.models import Chunk
 from agentic_rag.store import IndexMetadata, ReadableStore
 from agentic_rag.text import clean_text
 from tests.fakes import InMemoryVectorStore
+
+
+def make_settings(corpus_root: Path, index_dir: Path, **overrides: str) -> Settings:
+    """Build validated ``Settings`` with placeholder values for offline tests."""
+    env: dict[str, str] = {
+        "LLM_API_KEY": "test-key",
+        "MODEL_NAME": "test-model",
+        "EMBEDDING_MODEL": "test-embed-model",
+        "CORPUS_DIR": str(corpus_root),
+        "INDEX_DIR": str(index_dir),
+    }
+    env.update(overrides)
+    return load_settings(env=env)
 
 
 def build_index(

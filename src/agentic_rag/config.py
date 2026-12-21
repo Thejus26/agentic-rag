@@ -31,6 +31,10 @@ DEFAULT_MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 # memory for speed, and the right value depends on the model, not on the user's deployment.
 EMBEDDING_BATCH_SIZE = 32
 
+# Longest query the model may send to search_documents. A module constant, not an env setting;
+# it bounds model-written text (provisional value).
+MAX_QUERY_CHARS = 500
+
 
 @dataclass(frozen=True)
 class Settings:
