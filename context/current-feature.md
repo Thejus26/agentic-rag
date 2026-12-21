@@ -6,7 +6,7 @@ Not Started
 
 ## Goals
 
-<!-- Measurable criteria and deliverables for the feature -->
+<!-- Measurable criteria and deliverables for the current feature -->
 
 ## Notes
 
@@ -15,4 +15,5 @@ Not Started
 ## History
 
 <!-- Newest first. Add an entry here when a feature is completed; older entries move to feature-history.md -->
+- **errors-and-configuration** (2026-12-21): Implemented `src/agentic_rag/errors.py` (exception hierarchy), `src/agentic_rag/config.py` (`DEFAULT_*` constants, frozen `Settings`, `load_settings` with validation), `tests/test_errors.py`, `tests/test_config.py`, and updated `.env.example`.
 - **environment-and-tooling** (2026-12-21): Created `.venv/`, pinned `requirements.txt` and `requirements-dev.txt`, configured `pyproject.toml`, `src/agentic_rag/__init__.py`, `.env.example`, `.gitignore`, `tests/test_package.py`, throwaway `data/corpus/`, initialized `main`, and published to `https://github.com/Thejus26/agentic-rag`.
