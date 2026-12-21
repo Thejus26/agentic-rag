@@ -256,6 +256,46 @@ class _SqliteVectorStore:
             raise RetrievalIndexError("failed to save the document index") from None
 
 
+def holds_only_index_files(folder: Path) -> bool:
+    """Return True if *folder* is a directory holding nothing but known index files.
+
+    An empty folder counts. A missing path, a plain file, an unreadable folder, a stray file
+    or a subfolder all return False, so callers refuse instead of touching it.
+    """
+    try:
+        if not folder.is_dir():
+            return False
+        return all(
+            entry.name in INDEX_FILE_NAMES and not entry.is_dir() for entry in folder.iterdir()
+        )
+    except OSError:
+        return False
+
+
+def remove_index_dir(index_dir: Path) -> None:
+    """Safely remove *index_dir* if it exists and holds only known index files.
+
+    Raises ``RetrievalIndexError(MSG_OTHER_FILES)`` without deleting anything if any
+    unexpected file or subdirectory is present.
+    """
+    if not index_dir.exists():
+        return
+    try:
+        # Check everything first so a refusal deletes nothing.
+        if not holds_only_index_files(index_dir):
+            raise RetrievalIndexError(MSG_OTHER_FILES)
+        # Journal first, index file last: if a delete fails (for example an antivirus
+        # lock) the main index file is still in place.
+        for name in reversed(INDEX_FILE_NAMES):
+            target = index_dir / name
+            if target.exists():
+                target.unlink()
+        index_dir.rmdir()
+    except OSError as exc:
+        logger.warning("Failed to remove the index folder (%s)", type(exc).__name__)
+        raise RetrievalIndexError("failed to remove the index folder") from None
+
+
 def create_store(
     index_dir: Path,
     metadata: IndexMetadata,
@@ -277,16 +317,7 @@ def create_store(
                 if db_path.exists():
                     raise RetrievalIndexError(MSG_EXISTS)
             else:
-                # Check everything first so a refusal deletes nothing.
-                for entry in index_dir.iterdir():
-                    if entry.name not in INDEX_FILE_NAMES or entry.is_dir():
-                        raise RetrievalIndexError(MSG_OTHER_FILES)
-                # Journal first, index file last: if a delete fails (for example an antivirus
-                # lock) the main index file is still in place.
-                for name in reversed(INDEX_FILE_NAMES):
-                    target = index_dir / name
-                    if target.exists():
-                        target.unlink()
+                remove_index_dir(index_dir)
         index_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         logger.warning("Failed to prepare the index folder (%s)", type(exc).__name__)
