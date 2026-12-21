@@ -22,7 +22,7 @@ from agentic_rag.store import (
     holds_only_index_files,
     remove_index_dir,
 )
-from agentic_rag.tools._text import clean_text
+from agentic_rag.text import clean_text
 
 logger = logging.getLogger(__name__)
 

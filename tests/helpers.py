@@ -8,6 +8,66 @@ from pathlib import Path
 
 import pytest
 
+from agentic_rag.embeddings import EmbeddingClient
+from agentic_rag.ingest.chunker import chunk_text
+from agentic_rag.models import Chunk
+from agentic_rag.store import IndexMetadata, ReadableStore
+from agentic_rag.text import clean_text
+from tests.fakes import InMemoryVectorStore
+
+
+def build_index(
+    corpus_root: Path,
+    embedder: EmbeddingClient,
+    chunk_size: int = 200,
+    overlap: int = 20,
+) -> InMemoryVectorStore:
+    """Build an in-memory index from ``.txt`` and ``.md`` files under ``corpus_root``."""
+    meta = IndexMetadata(
+        embedding_model=embedder.model_name,
+        dimension=embedder.dimension,
+        chunk_size=chunk_size,
+        chunk_overlap=overlap,
+    )
+    store = InMemoryVectorStore(meta)
+    chunks: list[Chunk] = []
+    for path in sorted(corpus_root.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in {".txt", ".md"}:
+            continue
+        raw_text = path.read_text(encoding="utf-8", errors="replace")
+        source = path.relative_to(corpus_root).as_posix()
+        for raw_chunk in chunk_text(
+            raw_text, source=source, page=None, chunk_size=chunk_size, overlap=overlap
+        ):
+            cleaned = clean_text(raw_chunk.text, chunk_size)
+            if not cleaned:
+                continue
+            chunks.append(
+                Chunk(
+                    id=raw_chunk.id,
+                    source=raw_chunk.source,
+                    page=raw_chunk.page,
+                    index=raw_chunk.index,
+                    text=cleaned,
+                )
+            )
+    if chunks:
+        vectors = embedder.embed([c.text for c in chunks])
+        store.add(chunks, vectors)
+    return store
+
+
+def dump_index(store: ReadableStore) -> list[tuple[str, str, int | None, int, str]]:
+    """Return every chunk as ``(id, source, page, index, text)``, sorted, for exact comparison."""
+    count = store.count()
+    if count == 0:
+        return []
+    probe = [1.0] + [0.0] * (store.metadata.dimension - 1)
+    hits = store.query(probe, top_k=count)
+    return sorted(
+        (h.chunk.id, h.chunk.source, h.chunk.page, h.chunk.index, h.chunk.text) for h in hits
+    )
+
 
 def make_dir_link(link: Path, target: Path) -> None:
     """Create a directory junction (Windows) or symlink; skip the test if the OS refuses."""

@@ -1,4 +1,4 @@
-"""Tests for agentic_rag.tools._text.clean_text."""
+"""Tests for agentic_rag.text.clean_text."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import unicodedata
 
 import pytest
 
-from agentic_rag.tools._text import TRUNCATION_MARKER_TEMPLATE, clean_text
+from agentic_rag.text import TRUNCATION_MARKER_TEMPLATE, clean_text
 
 
 def test_normal_text_unchanged() -> None:
