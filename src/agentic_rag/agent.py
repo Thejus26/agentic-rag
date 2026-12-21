@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
-from agentic_rag.errors import LLMError
+from agentic_rag.errors import (
+    EmbeddingError,
+    LLMError,
+    MaxIterationsError,
+    RetrievalIndexError,
+    ToolError,
+)
 from agentic_rag.llm import LLMClient
-from agentic_rag.models import Message, ToolResult
+from agentic_rag.models import Message, ToolRequest, ToolResult
 from agentic_rag.tools.registry import ToolRegistry
 
 
@@ -67,13 +73,20 @@ class Agent:
                 self._history.append(Message.assistant(response.text))
                 return response.text
 
+            # Dispatch first, then append the assistant turn and all results together. If a
+            # request raises something that must propagate (KeyboardInterrupt, a registry bug),
+            # the history never holds an assistant turn with missing tool results, so a caller
+            # that catches the exception and reuses this Agent still sends a valid transcript.
+            results = [self._dispatch(request) for request in response.tool_requests]
             self._history.append(Message.assistant(response.text, response.tool_requests))
-            for request in response.tool_requests:
-                content = self._registry.execute(request.name, request.arguments)
-                self._history.append(
-                    Message.tool(ToolResult(tool_call_id=request.id, content=content))
-                )
+            self._history.extend(Message.tool(result) for result in results)
 
-        raise RuntimeError(
-            f"Agent did not produce a final answer within {self._max_iterations} iterations"
-        )
+        raise MaxIterationsError(self._max_iterations)
+
+    def _dispatch(self, request: ToolRequest) -> ToolResult:
+        """Execute one tool request and convert expected failures into observations."""
+        try:
+            content = self._registry.execute(request.name, request.arguments)
+        except (ToolError, RetrievalIndexError, EmbeddingError) as exc:
+            return ToolResult(tool_call_id=request.id, content=f"Error: {exc}", is_error=True)
+        return ToolResult(tool_call_id=request.id, content=content)

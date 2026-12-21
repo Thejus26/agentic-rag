@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from agentic_rag.agent import Agent
-from agentic_rag.errors import ToolError
+from agentic_rag.errors import MaxIterationsError
 from agentic_rag.models import LLMResponse, ToolRequest, ToolSchema
 from agentic_rag.tools import build_default_registry
 from agentic_rag.tools.registry import ToolRegistry
@@ -147,8 +147,7 @@ def test_loop_never_calls_llm_more_than_max_iterations() -> None:
         max_observation_chars=8000,
     )
 
-    # TODO(spec 17): the exception becomes MaxIterationsError; keep the call-count asserts.
-    with pytest.raises(RuntimeError):
+    with pytest.raises(MaxIterationsError):
         agent.run("loop forever")
 
     assert len(llm.calls) == 2
@@ -229,10 +228,9 @@ def test_same_tool_call_requested_twice_executes_twice() -> None:
     assert_history_valid(agent.history)
 
 
-def test_tool_exception_propagates_before_spec_17() -> None:
-    # TODO(spec 17): ToolError becomes an "Error: ..." observation; replace this test then.
+def test_tool_exception_becomes_observation() -> None:
     registry = ToolRegistry()
-    llm = FakeLLM([tool_call("missing_tool", {}, id="c1")])
+    llm = FakeLLM([tool_call("missing_tool", {}, id="c1"), final("recovered")])
     agent = Agent(
         llm,
         registry,
@@ -241,8 +239,10 @@ def test_tool_exception_propagates_before_spec_17() -> None:
         max_observation_chars=8000,
     )
 
-    with pytest.raises(ToolError):
-        agent.run("fail")
+    assert agent.run("fail") == "recovered"
+    tool_msg = next(m for m in agent.history if m.role == "tool")
+    assert tool_msg.content.startswith("Error:")
+    assert_history_valid(agent.history)
 
 
 def test_real_default_registry_search_twice_then_answer(tmp_path: Path, corpus: Corpus) -> None:
