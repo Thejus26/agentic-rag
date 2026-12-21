@@ -7,6 +7,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import SplitResult, urlsplit
 
 from dotenv import dotenv_values
 
@@ -23,6 +24,7 @@ DEFAULT_MAX_INGEST_FILE_BYTES = 10 * 1024 * 1024
 DEFAULT_MAX_PDF_PAGES = 200
 DEFAULT_LLM_TIMEOUT_SECONDS = 30.0
 DEFAULT_LLM_MAX_RETRIES = 2
+DEFAULT_LLM_BASE_URL = "https://api.groq.com/openai/v1"
 DEFAULT_EMBEDDING_TIMEOUT_SECONDS = 30.0
 DEFAULT_EMBEDDING_MAX_RETRIES = 2
 DEFAULT_MAX_RESPONSE_BYTES = 5 * 1024 * 1024
@@ -35,6 +37,12 @@ EMBEDDING_BATCH_SIZE = 32
 # it bounds model-written text (provisional value).
 MAX_QUERY_CHARS = 500
 
+# Upper bounds for the LLM retry and timeout settings. Module constants, not env settings: they
+# guard against a typo (LLM_MAX_RETRIES=100000, LLM_TIMEOUT_SECONDS=1e10), which would otherwise
+# mean hours of retrying or an OverflowError from the socket layer, not a sensible choice.
+MAX_LLM_MAX_RETRIES = 10
+MAX_LLM_TIMEOUT_SECONDS = 600.0
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -43,6 +51,7 @@ class Settings:
     # repr=False on every field that holds a secret, a host path or a deployment-specific name,
     # so logging ``%r`` of Settings can never leak an API key or an absolute path.
     llm_api_key: str = field(repr=False)
+    llm_base_url: str = field(repr=False)
     embedding_api_key: str | None = field(repr=False)
     model_name: str = field(repr=False)
     embedding_model: str = field(repr=False)
@@ -90,34 +99,104 @@ def _require_str(env: Mapping[str, str], name: str) -> str:
     return raw.strip()
 
 
-def _parse_int(env: Mapping[str, str], name: str, default: int, *, allow_zero: bool = False) -> int:
-    """Parse an integer setting from env, enforcing positivity (or >= 0)."""
+def _parse_base_url(env: Mapping[str, str], name: str, default: str) -> str:
+    """Return a validated https base URL (no trailing slash) or raise ConfigError.
+
+    The API key and the prompt (which holds retrieved document text) are sent to this URL, so it
+    must be https, name a host, and carry no credentials, query string or fragment (the client
+    appends a path, which a query string would break). The value is never echoed in the error.
+    """
+    raw = env.get(name)
+    if raw is None or not raw.strip():
+        return default
+    candidate = raw.strip().rstrip("/")
+    message = f"Configuration variable {name} must be an https URL without credentials or query."
+    parts: SplitResult | None
+    try:
+        parts = urlsplit(candidate)
+        parts.port  # noqa: B018  # raises ValueError for a malformed port
+    except ValueError:
+        # Raised below, outside this block: the ValueError text can hold part of the URL, and
+        # `raise ... from None` inside the block would still leave it reachable as __context__.
+        parts = None
+    # What the netloc must be once the parser has split it into host and port. Any difference
+    # means the parser read it differently from how httpx will ("https://[::1]evil.com" splits as
+    # host "::1", port None, but is not a host and port at all).
+    expected_netloc = ""
+    if parts is not None:
+        host = parts.hostname or ""
+        expected_netloc = f"[{host}]" if ":" in host else host
+        if parts.port is not None:
+            expected_netloc += f":{parts.port}"
+    if (
+        parts is None
+        or parts.scheme != "https"
+        or parts.netloc.lower() != expected_netloc
+        or not parts.hostname
+        or parts.netloc.endswith(":")  # an empty port
+        or parts.username is not None
+        or parts.password is not None
+        or parts.query
+        or parts.fragment
+        or "?" in candidate
+        or "#" in candidate
+        or "\\" in candidate
+        or not candidate.isascii()
+        or any(char.isspace() or not char.isprintable() for char in candidate)
+    ):
+        raise ConfigError(message)
+    return candidate
+
+
+def _parse_int(
+    env: Mapping[str, str],
+    name: str,
+    default: int,
+    *,
+    allow_zero: bool = False,
+    maximum: int | None = None,
+) -> int:
+    """Parse an integer setting from env, enforcing positivity (or >= 0) and an optional cap."""
     raw = env.get(name)
     if raw is None or not raw.strip():
         return default  # a blank override means "not set", like an empty EMBEDDING_API_KEY
+    value: int | None
     try:
         value = int(raw.strip())
     except ValueError:
-        # `from None`: the ValueError text embeds the raw value, which must never reach a traceback.
-        raise ConfigError(f"Configuration variable {name} must be an integer.") from None
+        # Raised below, outside this block: the ValueError text embeds the raw value, and even
+        # `from None` would leave it reachable as __context__.
+        value = None
+    if value is None:
+        raise ConfigError(f"Configuration variable {name} must be an integer.")
     minimum = 0 if allow_zero else 1
     if value < minimum:
         comparator = "non-negative" if allow_zero else "positive"
         raise ConfigError(f"Configuration variable {name} must be {comparator}.")
+    if maximum is not None and value > maximum:
+        raise ConfigError(f"Configuration variable {name} must be at most {maximum}.")
     return value
 
 
-def _parse_float(env: Mapping[str, str], name: str, default: float) -> float:
-    """Parse a positive finite float setting from env."""
+def _parse_float(
+    env: Mapping[str, str], name: str, default: float, *, maximum: float | None = None
+) -> float:
+    """Parse a positive finite float setting from env, with an optional cap."""
     raw = env.get(name)
     if raw is None or not raw.strip():
         return default
+    parsed: float | None
     try:
-        value = float(raw.strip())
+        parsed = float(raw.strip())
     except ValueError:
-        raise ConfigError(f"Configuration variable {name} must be a number.") from None
+        parsed = None  # raised below, outside the block (see _parse_int)
+    if parsed is None:
+        raise ConfigError(f"Configuration variable {name} must be a number.")
+    value = parsed
     if not math.isfinite(value) or value <= 0.0:
         raise ConfigError(f"Configuration variable {name} must be a positive finite number.")
+    if maximum is not None and value > maximum:
+        raise ConfigError(f"Configuration variable {name} must be at most {maximum:g}.")
     return value
 
 
@@ -219,6 +298,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         source = env
 
     llm_api_key = _require_str(source, "LLM_API_KEY")
+    llm_base_url = _parse_base_url(source, "LLM_BASE_URL", DEFAULT_LLM_BASE_URL)
     raw_emb_key = source.get("EMBEDDING_API_KEY")
     embedding_api_key = raw_emb_key.strip() if raw_emb_key and raw_emb_key.strip() else None
     model_name = _require_str(source, "MODEL_NAME")
@@ -239,9 +319,15 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         source, "MAX_INGEST_FILE_BYTES", DEFAULT_MAX_INGEST_FILE_BYTES
     )
     max_pdf_pages = _parse_int(source, "MAX_PDF_PAGES", DEFAULT_MAX_PDF_PAGES)
-    llm_timeout_seconds = _parse_float(source, "LLM_TIMEOUT_SECONDS", DEFAULT_LLM_TIMEOUT_SECONDS)
+    llm_timeout_seconds = _parse_float(
+        source, "LLM_TIMEOUT_SECONDS", DEFAULT_LLM_TIMEOUT_SECONDS, maximum=MAX_LLM_TIMEOUT_SECONDS
+    )
     llm_max_retries = _parse_int(
-        source, "LLM_MAX_RETRIES", DEFAULT_LLM_MAX_RETRIES, allow_zero=True
+        source,
+        "LLM_MAX_RETRIES",
+        DEFAULT_LLM_MAX_RETRIES,
+        allow_zero=True,
+        maximum=MAX_LLM_MAX_RETRIES,
     )
     embedding_timeout_seconds = _parse_float(
         source, "EMBEDDING_TIMEOUT_SECONDS", DEFAULT_EMBEDDING_TIMEOUT_SECONDS
@@ -264,6 +350,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
 
     return Settings(
         llm_api_key=llm_api_key,
+        llm_base_url=llm_base_url,
         embedding_api_key=embedding_api_key,
         model_name=model_name,
         embedding_model=embedding_model,

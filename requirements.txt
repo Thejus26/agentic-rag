@@ -4,3 +4,4 @@ numpy==2.2.6
 pypdf==7.4.2
 # jsonschema over pydantic: tool schemas are already JSON schemas sent to the model.
 jsonschema==4.26.0
+httpx==0.29.0
