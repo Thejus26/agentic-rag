@@ -191,6 +191,8 @@ def test_was_retrieved_checks_source_page_and_empty_log() -> None:
         ("\u3010handbook.pdf, page 1\u3011", "handbook.pdf", 1),
         ("[\u200binjected.txt]", "injected.txt", None),
         ("[budget\u2011q2.txt]", "budget-q2.txt", None),
+        ("[\u3010draft\u3011notes.pdf]", "\u3010draft\u3011notes.pdf", None),
+        ("[\u3010draft\u3011notes.pdf, page 2]", "\u3010draft\u3011notes.pdf", 2),
     ],
 )
 def test_find_cited_refs_reads_model_citation_variants(

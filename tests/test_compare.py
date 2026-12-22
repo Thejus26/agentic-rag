@@ -20,6 +20,7 @@ from agentic_rag.models import LLMResponse, ToolRequest
 from scripts.compare_basic_vs_agentic import (
     BASIC_SYSTEM_PROMPT,
     ModeResult,
+    _validate_out_path,
     answer_agentic,
     answer_basic,
     judge,
@@ -391,6 +392,8 @@ def test_main_table_is_markdown_and_leaks_nothing(
     corpus.assert_unchanged(before)
     captured = capsys.readouterr()
     lines = captured.out.splitlines()
+    assert "question_failed" not in captured.err
+    assert "| error |" not in captured.out
     assert len(lines) == 3
     pipes = [line.replace("\\|", "").count("|") for line in lines]
     assert pipes == [pipes[0]] * 3
@@ -412,6 +415,7 @@ def test_main_single_mode(corpus: Corpus, tmp_path: Path, mode: str) -> None:
 
     payload = json.loads(out_file.read_text(encoding="utf-8"))
     assert [r["mode"] for r in payload["rows"]] == [mode] * 3
+    assert [r["result"]["error"] for r in payload["rows"]] == [None] * 3
     assert payload["settings"]["llm_model"] == "test-model"
 
 
@@ -489,6 +493,7 @@ def test_main_modes_out_overwrite_and_draft_warning(
         assert qid in captured.out
     payload = json.loads(out_file.read_text(encoding="utf-8"))
     assert len(payload["rows"]) == 6
+    assert [r["result"]["error"] for r in payload["rows"]] == [None] * 6
     corpus_after = {p.name: p.read_bytes() for p in corpus.root.iterdir() if p.is_file()}
     assert corpus_after == corpus_before
 
@@ -512,3 +517,43 @@ def test_main_modes_out_overwrite_and_draft_warning(
     payload2 = json.loads(out_file.read_text(encoding="utf-8"))
     assert len(payload2["rows"]) == 3
     assert all(r["mode"] == "basic" for r in payload2["rows"])
+
+
+def test_unexpected_failure_is_logged_without_its_message(
+    corpus: Corpus, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    settings = make_settings(corpus.root, tmp_path / "index")
+    embedder = FakeEmbedder()
+    store = build_index(corpus.root, embedder)
+    q = Question("Q-B", "Bug?", "unanswerable", None)
+
+    for answer in (
+        answer_basic(q, embedder, store, FakeLLM([ValueError("C:/secret")]), settings),
+        answer_agentic(q, settings, embedder, store, FakeLLM([ValueError("C:/secret")])),
+    ):
+        assert answer.error == "ValueError"
+
+    logged = [r.getMessage() for r in caplog.records if "question_failed" in r.getMessage()]
+    assert len(logged) == 2
+    assert all("type=ValueError where=fakes.py:" in line for line in logged)
+    assert "secret" not in caplog.text
+
+
+def test_out_under_a_missing_root_is_refused(
+    corpus: Corpus, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = make_settings(corpus.root, tmp_path / "index")
+    q_file = _write_questions(tmp_path / "qs.json", _sample_questions())
+    calls = 0
+
+    def _nothing_exists(_self: Path, *args: Any, **kwargs: Any) -> bool:
+        nonlocal calls
+        calls += 1
+        # Fails instead of hanging if the parent walk never stops.
+        assert calls < 200
+        return False
+
+    monkeypatch.setattr(Path, "exists", _nothing_exists)
+    monkeypatch.setattr(Path, "is_dir", _nothing_exists)
+
+    assert _validate_out_path(tmp_path / "a" / "r.json", q_file, settings, False) is not None

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
+import traceback
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -60,6 +62,9 @@ BASIC_SYSTEM_PROMPT = (
     "If a question is ambiguous, ask a brief clarifying question. Keep answers short and based "
     "on the passages."
 )
+
+# Under the project logger, so configure_logging shows its errors.
+logger = logging.getLogger("agentic_rag.compare")
 
 EXCERPT_CHARS = 120
 CELL_CHARS = 500
@@ -163,6 +168,19 @@ class _WatchedStore:
             raise
 
 
+def _log_failure(mode: str, question_id: str, exc: Exception) -> None:
+    """Log the class and innermost frame only: a message could hold paths or document text."""
+    frames = traceback.extract_tb(exc.__traceback__)
+    where = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "unknown"
+    logger.error(
+        "question_failed id=%s mode=%s type=%s where=%s",
+        question_id,
+        mode,
+        type(exc).__name__,
+        where,
+    )
+
+
 def _format_ref_list(refs: Sequence[CitedRef]) -> tuple[str, ...]:
     """Convert CitedRef entries into stable, deduplicated display strings."""
     out: list[str] = []
@@ -212,6 +230,7 @@ def answer_basic(
     except Exception as exc:
         # Recorded, not swallowed: one failed question must not discard the other rows.
         # The class only, since a message can hold host paths.
+        _log_failure("basic", question.question_id, exc)
         return ModeResult("", (), (), searches, llm_calls, queries, type(exc).__name__)
 
 
@@ -264,6 +283,7 @@ def answer_agentic(
         )
     except Exception as exc:
         # As in answer_basic: an error row, never a lost run.
+        _log_failure("agentic", question.question_id, exc)
         return ModeResult(
             answer="",
             cited=(),
@@ -350,10 +370,11 @@ def _validate_out_path(
         if not force:
             return f"output file already exists: {name} (use --force to overwrite)"
     parent = out_path.resolve().parent
-    while not parent.exists():
+    # A missing drive or share is its own parent, so stop there too.
+    while not parent.exists() and parent != parent.parent:
         parent = parent.parent
     if not parent.is_dir():
-        return "output folder cannot be created: part of the path is a file"
+        return "output folder cannot be created"
     return None
 
 

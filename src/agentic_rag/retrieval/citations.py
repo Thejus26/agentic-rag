@@ -13,17 +13,20 @@ _REFUSAL_MESSAGE = "citation refused: nothing from that source was retrieved in 
 # "see [note [a.txt]" pointing at "a.txt" and makes the scan linear on hostile input.
 # Page digits are bounded because int() rejects very long digit strings. A model that copies
 # the passage label verbatim ("a.txt, page 3, chunk 0") is tolerated: the chunk part is dropped.
-_CITED_REF_RE = re.compile(
-    r"\[([^\[\]\r\n]+?\.(?:pdf|txt|md))"
+# Some models cite with CJK brackets, so both pairs are matched. The text is not rewritten: a
+# file name may itself contain the CJK pair, as in "[\u3010draft\u3011notes.pdf]".
+_TAIL = (
+    r"\.(?:pdf|txt|md))"
     r"(?:\s*,\s*page\s+(\d{1,6}))?"
-    r"(?:\s*,\s*chunk\s+\d{1,6})?\s*\]",
+    r"(?:\s*,\s*chunk\s+\d{1,6})?\s*"
+)
+_CITED_REF_RE = re.compile(
+    r"\[([^\[\]\r\n]+?" + _TAIL + r"\]"
+    "|\u3010" + r"([^\[\]\u3010\u3011\r\n]+?" + _TAIL + "\u3011",
     re.IGNORECASE,
 )
-# Some models cite with CJK brackets and put invisible characters before the file name.
-# U+2010 and U+2011 are the hyphens they substitute for "-" inside a name.
-_NORMALIZE_CITATIONS = str.maketrans(
-    {"\u3010": "[", "\u3011": "]", "\u200b": None, "\u2060": None, "\ufeff": None}
-)
+# Invisible characters some models put before a file name, and the hyphens they use for "-".
+_INVISIBLE = str.maketrans({"\u200b": None, "\u2060": None, "\ufeff": None})
 _HYPHENS = str.maketrans({"\u2010": "-", "\u2011": "-"})
 
 
@@ -39,9 +42,9 @@ def find_cited_refs(answer: str) -> tuple[CitedRef, ...]:
     """Return ordered, de-duplicated ``CitedRef`` entries found in ``answer``."""
     seen: set[CitedRef] = set()
     refs: list[CitedRef] = []
-    for match in _CITED_REF_RE.finditer(answer.translate(_NORMALIZE_CITATIONS)):
-        source = match.group(1).translate(_HYPHENS).strip()
-        page_str = match.group(2)
+    for match in _CITED_REF_RE.finditer(answer.translate(_INVISIBLE)):
+        source = (match.group(1) or match.group(3)).translate(_HYPHENS).strip()
+        page_str = match.group(2) or match.group(4)
         page = int(page_str) if page_str is not None else None
         ref = CitedRef(source=source, page=page)
         if ref not in seen:
