@@ -1,20 +1,215 @@
-"""Hand-written PDF byte builders and link helpers for offline tests."""
+"""PDF byte builders, link helpers and the scripted end-to-end runner for offline tests."""
 
 from __future__ import annotations
 
+import copy
 import os
 import subprocess
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
-from agentic_rag.config import Settings, load_settings
+from agentic_rag.agent import SYSTEM_PROMPT, Agent, AnswerCheck
+from agentic_rag.config import (
+    DEFAULT_CHUNK_OVERLAP,
+    DEFAULT_CHUNK_SIZE,
+    Settings,
+    load_settings,
+)
 from agentic_rag.embeddings import EmbeddingClient
 from agentic_rag.ingest.chunker import chunk_text
-from agentic_rag.models import Chunk
+from agentic_rag.llm import LLMResponse, Message, ToolSchema
+from agentic_rag.models import Chunk, SearchHit
+from agentic_rag.retrieval.citations import CitationLog
 from agentic_rag.store import IndexMetadata, ReadableStore
 from agentic_rag.text import clean_text
-from tests.fakes import InMemoryVectorStore
+from agentic_rag.tools import ToolRegistry, build_default_registry
+from agentic_rag.tools.search_documents import SearchBudget
+from tests.fakes import FakeEmbedder, FakeLLM, InMemoryVectorStore
+
+if TYPE_CHECKING:
+    from tests.conftest import Corpus
+
+
+class _CountingStore:
+    """Read-only wrapper that counts ``query()`` calls."""
+
+    def __init__(self, inner: ReadableStore) -> None:
+        self._inner = inner
+        self.queries = 0
+
+    @property
+    def metadata(self) -> IndexMetadata:
+        return self._inner.metadata
+
+    def count(self) -> int:
+        return self._inner.count()
+
+    def query(self, embedding: list[float], top_k: int) -> list[SearchHit]:
+        self.queries += 1
+        return self._inner.query(embedding, top_k=top_k)
+
+
+class _CountingEmbedder:
+    """Wrapper that records the texts of every ``embed()`` call made through it."""
+
+    def __init__(self, inner: EmbeddingClient) -> None:
+        self._inner = inner
+        self.model_name = inner.model_name
+        self.calls: list[tuple[str, ...]] = []
+
+    @property
+    def dimension(self) -> int:
+        return self._inner.dimension
+
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        self.calls.append(tuple(texts))
+        return self._inner.embed(texts)
+
+
+@dataclass(frozen=True)
+class RunResult:
+    """Captured outcome of a single scripted end-to-end agent run."""
+
+    answer: str | None
+    history: tuple[Message, ...]
+    calls: list[tuple[tuple[Message, ...], tuple[ToolSchema, ...], str]]
+    error: Exception | None
+    citations: CitationLog
+    check: AnswerCheck | None
+    store_queries: int
+    embed_calls: list[tuple[str, ...]]
+    budget: SearchBudget
+    registry: ToolRegistry
+    fake: FakeLLM
+    settings: Settings
+    unused_replies: int
+    # Registry contents taken before the run, to prove the tool set never changes.
+    schemas_before: tuple[ToolSchema, ...]
+    names_before: tuple[str, ...]
+
+
+def stub_metadata() -> IndexMetadata:
+    """Index metadata for the stub stores, matching the config.py chunking defaults."""
+    return IndexMetadata(
+        embedding_model="fake-embedder",
+        dimension=64,
+        chunk_size=DEFAULT_CHUNK_SIZE,
+        chunk_overlap=DEFAULT_CHUNK_OVERLAP,
+    )
+
+
+class EmptyStore:
+    """Read-only store stub (metadata, count, query only) that always returns no hits."""
+
+    @property
+    def metadata(self) -> IndexMetadata:
+        return stub_metadata()
+
+    def count(self) -> int:
+        return 1
+
+    def query(self, embedding: list[float], top_k: int) -> list[SearchHit]:
+        del embedding, top_k
+        return []
+
+
+class SingleHitStore:
+    """Read-only store stub (metadata, count, query only) that returns one configured hit."""
+
+    def __init__(self, hit: SearchHit) -> None:
+        self._hit = hit
+
+    @property
+    def metadata(self) -> IndexMetadata:
+        return stub_metadata()
+
+    def count(self) -> int:
+        return 1
+
+    def query(self, embedding: list[float], top_k: int) -> list[SearchHit]:
+        del embedding, top_k
+        return [self._hit]
+
+
+def run_scripted(
+    corpus: Corpus,
+    script: list[LLMResponse | Exception],
+    question: str,
+    *,
+    settings_overrides: dict[str, str] | None = None,
+    store: ReadableStore | None = None,
+    embedder: EmbeddingClient | None = None,
+) -> RunResult:
+    """Run the real ``Agent`` and default registry offline with scripted LLM replies."""
+    settings = make_settings(corpus.root, corpus.tmp_path / "index", **(settings_overrides or {}))
+    base_embedder: EmbeddingClient = embedder if embedder is not None else FakeEmbedder()
+    # Chunking comes from the settings (config.py defaults plus overrides), so the index
+    # metadata agrees with ``Settings``. The index is built with the unwrapped embedder, so the
+    # counting wrapper below records only what the agent run itself embeds.
+    raw_store: ReadableStore = (
+        store
+        if store is not None
+        else build_index(corpus.root, base_embedder, settings.chunk_size, settings.chunk_overlap)
+    )
+    active_embedder = _CountingEmbedder(base_embedder)
+    counting_store = _CountingStore(raw_store)
+    budget = SearchBudget(settings.max_searches)
+    citations = CitationLog()
+    registry = build_default_registry(
+        settings,
+        active_embedder,
+        counting_store,
+        budget=budget,
+        citations=citations,
+    )
+    # A deep copy: ToolSchema is frozen but its ``parameters`` dict is not, and the live objects
+    # are the ones FakeLLM records, so an alias would hide an in-place edit during the run.
+    schemas_before = copy.deepcopy(registry.schemas())
+    names_before = registry.names()
+    fake = FakeLLM(script)
+    agent = Agent(
+        fake,
+        registry,
+        system_prompt=SYSTEM_PROMPT,
+        max_iterations=settings.max_iterations,
+        max_observation_chars=settings.max_observation_chars,
+        citations=citations,
+    )
+
+    answer: str | None = None
+    error: Exception | None = None
+    try:
+        answer = agent.run(question)
+    except AssertionError:
+        # FakeLLM raises AssertionError when the script is too short: fail the test loudly.
+        raise
+    except Exception as exc:  # noqa: BLE001 - captured for test assertions
+        error = exc
+
+    embed_calls = list(active_embedder.calls)
+    unused_replies = fake.remaining
+
+    return RunResult(
+        answer=answer,
+        history=agent.history,
+        calls=fake.calls,
+        error=error,
+        citations=citations,
+        check=agent.last_answer_check,
+        store_queries=counting_store.queries,
+        embed_calls=embed_calls,
+        budget=budget,
+        registry=registry,
+        fake=fake,
+        settings=settings,
+        unused_replies=unused_replies,
+        schemas_before=schemas_before,
+        names_before=names_before,
+    )
 
 
 def make_settings(corpus_root: Path, index_dir: Path, **overrides: str) -> Settings:
