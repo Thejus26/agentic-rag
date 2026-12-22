@@ -7,7 +7,7 @@
 
 ## 1. Overview
 
-Two small helpers that treat outside text as untrusted. `tools/_text.py` cleans document text before it is embedded, stored and shown to the model. `logtext.py` makes strings (document names, queries, chunk text) safe for a single-line log message.
+Two small helpers that treat outside text as untrusted. `text.py` (moved from `tools/_text.py` in spec 12) cleans document text before it is embedded, stored and shown to the model. `logtext.py` makes strings (document names, queries, chunk text) safe for a single-line log message.
 
 Business value: invisible or control characters can hide instructions or forge log lines. A PDF or note can carry them. Cleaning at one place removes a whole class of surprises, and the same helper is used by ingestion and by the search tool.
 
@@ -28,7 +28,7 @@ Relation to the roadmap: fourth task of Sprint 1. It sits here, not in Sprint 3,
 
 ## 3. Functional Requirements
 
-**`tools/_text.py`** (imports only the standard library)
+**`text.py`** (imports only the standard library; was `tools/_text.py`, moved in spec 12)
 1. `clean_text(text: str, max_chars: int) -> str`; `max_chars` must be at least 1, otherwise `ValueError`.
 2. Normalise `\r\n` and `\r` to `\n`.
 3. Remove every character whose Unicode category is `Cc` (control) except `\n` and `\t`, every `Cf` (format: zero-width space, zero-width joiner, bidirectional overrides, byte order mark), and every `Cs` (surrogate).
@@ -104,12 +104,12 @@ def safe_log_text(value: object, max_chars: int = 80) -> str: ...
 ## 10. Open Questions and Assumptions
 
 - **Contradiction flagged**: the roadmap (subtask 1.4.1) and `project-structure.md` say "collapse whitespace"; this spec preserves line and paragraph breaks so chunking can use them and citations stay readable. Confirm.
-- **Open (roadmap open question 10)**: `clean_text` lives in `tools/_text.py`, as `project-structure.md` says, but ingestion (spec 10) also imports it, which makes `ingest/` depend on `tools/`. The structure table allows it ("`tools._text` or a shared clean helper"). If the layering feels wrong, move the helper to a top-level module and change the structure doc.
-- **Open**: the truncation marker wording is also needed in the agent for observation truncation (spec 18). The structure file forbids `agent.py` from importing tool modules, so spec 18 duplicates the wording instead of importing `_text`. A shared location (for example `models.py`) could remove the duplication.
+- **Resolved (roadmap open question 10)**: `clean_text` first lived in `tools/_text.py`, which made `ingest/` and `retrieval/` depend on `tools/` and would create an import cycle once `tools/__init__.py` imports the tool modules. In spec 12 it moved to the top-level `src/agentic_rag/text.py` (stdlib only), and `project-structure.md` was updated.
+- **Open (now easier)**: the truncation marker wording is also needed in the agent for observation truncation (spec 18). The structure file forbids `agent.py` from importing tool modules, but `text.py` is top-level, so spec 18 can import `TRUNCATION_MARKER_TEMPLATE` from `agentic_rag.text` instead of duplicating the wording.
 - **Assumption**: spaces and tabs inside a line are collapsed, which can flatten table-like layouts extracted from PDFs; accepted for retrieval.
 
 ## 11. Milestones
 
-1. **M1** (1.5 h): `_text.py` (1.4.1).
+1. **M1** (1.5 h): `text.py` (1.4.1; first written as `tools/_text.py`).
 2. **M2** (1 h): `logtext.py` (1.4.2).
 3. **M3** (1.5 h): `tests/test_text.py` and `tests/test_logtext.py` completed (1.4.3).

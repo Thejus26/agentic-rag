@@ -49,7 +49,7 @@
 ### Task 1.4: Text cleaning and log sanitization
 - **Depends on**: 1.1
 - **Done when**: document text, names and queries are safe to give to the model and to the log. This task sits in Sprint 1, not Sprint 3, because ingestion in Sprint 2 needs it (inferred).
-- [ ] **1.4.1** Implement `tools/_text.py` (`clean_text`): drop control and invisible characters, collapse whitespace, cap length with a visible truncation marker. (1.5h) Done when: the module imports only the standard library.
+- [ ] **1.4.1** Implement `text.py` (`clean_text`; first built as `tools/_text.py`, moved to the top level in spec 12 to avoid an import cycle): drop control and invisible characters, collapse whitespace, cap length with a visible truncation marker. (1.5h) Done when: the module imports only the standard library.
 - [ ] **1.4.2** Implement `logtext.py` (`safe_log_text`): single-line, length-bounded, control characters removed. (1h) Done when: a document name containing a newline logs as one line.
 - [ ] **1.4.3** Write `tests/test_text.py` and `tests/test_logtext.py`. (1.5h) Done when: normal, empty, control-character, zero-width, bidi and over-length input are covered.
 
@@ -303,7 +303,7 @@ Ordering rules: foundation before anything that imports it; the retrieval stack 
 7. **Rebuild or import the loop from projects 01 and 02?** Assumed rebuilt in `src/agentic_rag/agent.py` following the same hand-written pattern, because this repo has no `src/` yet.
 8. **Which validation library and HTTP client or provider SDK?** Not decided. The validation library is chosen in 3.1.2 (`jsonschema` is the project standard); the HTTP client or SDK is chosen with the provider in 4.1.1 and the embedder in 2.1.1.
 9. **How does the `MAX_SEARCHES` count reset for each question, and who owns it?** Not decided. Assumed `Agent.run` resets a budget object created by `build_default_registry`; settled in 3.3.2 (inferred).
-10. **Where does the shared `clean_text` helper live?** Assumed `tools/_text.py`, as in `project-structure.md`, built in 1.4.1 so ingestion can reuse it. Revisit (for example a top-level helper) if ingestion importing from `tools/` feels wrong (inferred).
+10. **Where does the shared `clean_text` helper live?** Resolved: it lives in the top-level `text.py` (moved from `tools/_text.py` in spec 12), so `ingest/`, `retrieval/` and `tools/` can all import it without an import cycle.
 11. **Can the model set `top_k`?** Assumed yes, optionally, and capped at `TOP_K` (3.3.1; inferred).
 12. **Is a relevance score threshold used?** Not decided. Optional in 3.2.1 and decided from the measurements in 6.1.3 (inferred).
 13. **Are scanned PDFs supported (OCR)?** Assumed no: they are skipped with a warning (2.1.3, 2.2.4; inferred).

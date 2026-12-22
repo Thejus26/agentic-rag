@@ -41,6 +41,15 @@ def test_fake_llm_exhausted_and_scripted_exception() -> None:
         llm.send([Message.user("hi")], [], "sys")
 
 
+def test_fake_llm_remaining_counts_unused_replies() -> None:
+    llm = FakeLLM([final("one"), final("two")])
+    assert llm.remaining == 2
+    llm.send([Message.user("hi")], [], "sys")
+    assert llm.remaining == 1
+    llm.send([Message.user("hi")], [], "sys")
+    assert llm.remaining == 0
+
+
 def test_builders_ids_and_tool_calls() -> None:
     r1 = tool_call("a", {})
     r2 = tool_call("b", {}, id="custom_id")

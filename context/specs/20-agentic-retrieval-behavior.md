@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 4 > Task 4.6 (subtasks 4.6.1 to 4.6.5)
 - **Branch**: `feature/agentic-retrieval-behavior`
 - **Estimate**: 9 h
-- **Status**: Not started
+- **Status**: In progress
 
 ## 1. Overview
 
@@ -49,7 +49,7 @@ Relation to the roadmap: last task of Sprint 4. The decision feeds the system pr
 11. `retrieval/citations.py` (spec 12) gains: `CitedRef` (frozen dataclass: `source: str`, `page: int | None`); `find_cited_refs(answer: str) -> tuple[CitedRef, ...]`, which finds bracketed citations of the form `[source]` and `[source, page N]` in the answer text, ignores brackets that hold only digits (such as `[1]`) and brackets without a recognizable file name (inferred: a name ending in `.pdf`, `.txt` or `.md`), and returns them in order without duplicates; and `CitationLog.was_retrieved(source: str, page: int | None = None) -> bool`, true when a recorded hit has that source (and that page, when given).
 12. `Agent.__init__` gains an optional keyword argument `citations: CitationLog | None = None` (the same log the registry's tool records into, passed by the CLI through `build_default_registry`, spec 14). `agent.py` may import `retrieval.citations` and nothing else from `retrieval`.
 13. When the model gives a final answer and `citations` is not `None`, the agent compares the cited references with the log. For each reference that was not retrieved in this run it logs `WARNING citation_not_retrieved source='<sanitized name>'` (spec 19). When at least one passage was retrieved but the answer contains no recognizable citation it logs `WARNING answer_without_citation` (inferred). The answer text returned to the caller is never changed.
-14. The result of the check is kept on the agent as `last_answer_check: AnswerCheck | None` (frozen dataclass: `cited: tuple[CitedRef, ...]`, `not_retrieved: tuple[CitedRef, ...]`, `retrieved_sources: tuple[str, ...]`), so the comparison script (spec 26) can report the cited sources. It is `None` before the first answer and is replaced by each `run`.
+14. The result of the check is kept on the agent as `last_answer_check: AnswerCheck | None` (frozen dataclass: `cited: tuple[CitedRef, ...]`, `not_retrieved: tuple[CitedRef, ...]`, `retrieved_sources: tuple[str, ...]`), so the comparison script (spec 26) can report the cited sources. It is `None` before the first answer and after `reset()`. It is replaced by each answer that completes (set to `None` if the check itself fails), and is unchanged when `run` raises.
 15. The check never raises, and never logs answer text: only sanitized source names.
 
 **Tests (subtask 4.6.5)**
@@ -118,6 +118,11 @@ Citation form in answers: `[budget-q2.txt, page 3]` or `[reading-list.md]`.
 ## 9. Edge Cases and Error Handling
 
 - **The model cites a shortened name** (`old-notes.txt` for `archive/old-notes.txt`): flagged as not retrieved; the prompt asks for the exact label, and a false warning is accepted.
+- **A long source name** is shortened in the passage label (`reference_label` caps it at 200 characters), so a model that cites the shortened form is flagged against the full name: a false warning, accepted.
+- **The passage label is sanitized, the log keeps the raw source**: a name with a double space or a control character is shown to the model with spaces collapsed or the character removed, so a model that copies the label is flagged against the raw name. Accepted as a false warning; such file names are rare.
+- **Only weak passages retrieved, then "the documents do not say"**: sources were retrieved but nothing is cited, so `answer_without_citation` is logged. Accepted: the warning is a prompt to read the transcript, not a verdict.
+- **The check itself fails** (a bug, not an expected case): the answer is still returned, `answer_check_failed type=<Exception> where=<file>:<line>` is logged (never the message, which could hold answer text), and `last_answer_check` is `None` for that run, so a stale result is never mistaken for the current answer.
+- **Warning format**: `citation_not_retrieved source='<name>' page=<n|none>`. The page field tells a wrong page apart from a never-retrieved source. The name is escaped (backslash, then quote) so it cannot forge log fields. A `, chunk N` suffix copied from the passage label is accepted and dropped.
 - **Citation format varies** (`(source: x.txt)`, footnotes): not recognized, so such an answer may log `answer_without_citation`; the prompt fixes the format, and spec 27 reviews real answers.
 - **Brackets in ordinary text** (`[TODO]`, `[1]`): ignored.
 - **An answer with zero searches and no citations**: no warning (nothing was retrieved).

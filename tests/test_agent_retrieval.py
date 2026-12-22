@@ -223,8 +223,8 @@ def test_scenario_2_real_index_search_feeds_citation_log(
     """Full chain: FakeEmbedder -> in-memory index built from the corpus -> format -> log."""
     llm = FakeLLM(
         [
-            tool_call("search_documents", {"query": "Q2 budget allocation engineering marketing"}),
-            final("Engineering gets 120k [budget-q2.txt]."),
+            tool_call("search_documents", {"query": "Q2 Engineering Budget Cloud compute"}),
+            final("Cloud compute is $12,400 [budget-q2.txt]."),
         ]
     )
     agent, embedder, store, citations = _make_agent(corpus, index_dir, llm, real_index=True)
@@ -232,7 +232,7 @@ def test_scenario_2_real_index_search_feeds_citation_log(
     with caplog.at_level(logging.WARNING):
         answer = agent.run("How is the Q2 budget split?")
 
-    assert answer == "Engineering gets 120k [budget-q2.txt]."
+    assert answer == "Cloud compute is $12,400 [budget-q2.txt]."
     assert len(embedder.calls) == 1
     assert store.query_calls == 1
     tool_msgs = [m for m in agent.history if m.role == "tool"]
@@ -484,12 +484,29 @@ def test_default_search_limit_is_below_step_limit() -> None:
 
 
 def test_agent_module_never_forces_or_names_a_retrieval_tool() -> None:
-    """agent.py holds no tool name, no retrieval internals and no hard-wired execute() call."""
+    """agent.py code holds no tool name, no retrieval internals and no hard-wired execute() call.
+
+    The ``SYSTEM_PROMPT`` constant is exempt from the tool-name check: spec 21 requires the
+    prompt to tell the model its tool is ``search_documents``. The loop code stays name-free.
+    """
     agent_path = Path(__file__).resolve().parents[1] / "src" / "agentic_rag" / "agent.py"
     source = agent_path.read_text(encoding="utf-8")
     tree = ast.parse(source)
 
-    assert "search_documents" not in source
+    code_only = ast.Module(
+        body=[
+            node
+            for node in tree.body
+            if not (
+                isinstance(node, ast.AnnAssign)
+                and isinstance(node.target, ast.Name)
+                and node.target.id == "SYSTEM_PROMPT"
+            )
+        ],
+        type_ignores=[],
+    )
+    assert len(code_only.body) == len(tree.body) - 1, "expected exactly one SYSTEM_PROMPT constant"
+    assert "search_documents" not in ast.unparse(code_only)
     forbidden_modules = {
         "agentic_rag.embeddings",
         "agentic_rag.store",

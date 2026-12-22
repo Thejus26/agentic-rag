@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import PurePosixPath, PureWindowsPath
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 Role = Literal["user", "assistant", "tool"]
 
@@ -34,7 +34,7 @@ class ToolRequest:
     arguments: dict[str, Any] | str
 
     def __post_init__(self) -> None:
-        if not self.id:
+        if not self.id.strip():
             raise ValueError("id must not be empty")
 
 
@@ -68,6 +68,20 @@ class Message:
     content: str
     tool_requests: tuple[ToolRequest, ...] = ()
     tool_call_id: str | None = None
+
+    def __post_init__(self) -> None:
+        # Role is only a Literal for the type checker; the request builder trusts it at runtime.
+        if self.role not in get_args(Role):
+            raise ValueError("role must be one of: user, assistant, tool")
+        # A tool result is matched to its request by id; without one no provider accepts it.
+        if self.role == "tool" and not (self.tool_call_id and self.tool_call_id.strip()):
+            raise ValueError("a tool message needs a tool_call_id")
+        if self.role != "tool" and self.tool_call_id is not None:
+            raise ValueError("only a tool message can carry a tool_call_id")
+        # The request builder only serializes tool requests on assistant turns; elsewhere they
+        # would be dropped without a word.
+        if self.tool_requests and self.role != "assistant":
+            raise ValueError("only an assistant message can carry tool_requests")
 
     @classmethod
     def user(cls, text: str) -> Message:

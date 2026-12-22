@@ -152,7 +152,7 @@ def test_ingest_never_modifies_corpus_or_outside_files(
         "reading-list.md",
     }
     assert {s.source for s in report.files_skipped} == {"empty.txt", "corrupt.pdf"}
-    assert report.chunk_count == 5
+    assert report.chunk_count == 10
 
     def without_index(snapshot: dict[str, bytes]) -> dict[str, bytes]:
         # Drop only the index folder itself; a leaked index.old or index.building stays visible.

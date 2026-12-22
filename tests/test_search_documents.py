@@ -164,7 +164,7 @@ def test_hit_call_returns_formatted_passages_and_records_citations(
     assert "Found " in result
     assert PASSAGES_NOTICE in result
     assert "budget-q2.txt" in result
-    assert "engineering 120k" in result
+    assert "Cloud compute: $12,400" in result
     # US-1: the best match is listed first.
     assert "[1] budget-q2.txt, chunk 0" in result
     assert store.query_calls == 1
@@ -331,7 +331,9 @@ def test_embedding_error_consumes_budget_and_chains_cause(
     records = _error_records(caplog)
     assert len(records) == 1
     assert records[0].levelno == logging.WARNING
-    assert "error=EmbeddingError" in records[0].getMessage()
+    # Spec 19 grammar: the line ends at outcome=error; the class name lives on the tool_call line.
+    assert records[0].getMessage().endswith("outcome=error")
+    assert "EmbeddingError" not in records[0].getMessage()
     assert "secret-api-key" not in records[0].getMessage()
     assert "/internal/path" not in records[0].getMessage()
 
@@ -362,7 +364,8 @@ def test_retrieval_index_error_maps_to_fixed_message_and_chains_cause(
     records = _error_records(caplog)
     assert len(records) == 1
     assert records[0].levelno == logging.WARNING
-    assert "error=RetrievalIndexError" in records[0].getMessage()
+    assert records[0].getMessage().endswith("outcome=error")
+    assert "RetrievalIndexError" not in records[0].getMessage()
     assert "C:/secret/path" not in records[0].getMessage()
 
 

@@ -521,7 +521,7 @@ def test_load_document_accepts_a_redundant_dot_segment(corpus: Corpus) -> None:
     doc = load_document(corpus.root, Path("archive") / ".." / "budget-q2.txt", settings)
     corpus.assert_unchanged(snap)
 
-    assert "Q2 budget" in doc.pages[0].text
+    assert "Q2 Engineering Budget" in doc.pages[0].text
 
 
 def test_load_document_embedded_nul_is_a_fixed_read_error(corpus: Corpus) -> None:

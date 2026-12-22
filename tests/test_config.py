@@ -15,6 +15,7 @@ from agentic_rag.config import (
     DEFAULT_CHUNK_SIZE,
     DEFAULT_EMBEDDING_MAX_RETRIES,
     DEFAULT_EMBEDDING_TIMEOUT_SECONDS,
+    DEFAULT_LLM_BASE_URL,
     DEFAULT_LLM_MAX_RETRIES,
     DEFAULT_LLM_TIMEOUT_SECONDS,
     DEFAULT_MAX_CHUNK_CHARS,
@@ -25,6 +26,8 @@ from agentic_rag.config import (
     DEFAULT_MAX_RESPONSE_BYTES,
     DEFAULT_MAX_SEARCHES,
     DEFAULT_TOP_K,
+    MAX_LLM_MAX_RETRIES,
+    MAX_LLM_TIMEOUT_SECONDS,
     load_settings,
 )
 from agentic_rag.errors import ConfigError
@@ -33,6 +36,7 @@ SECRET = "sk-test-SECRET"
 
 ALL_VARS = [
     "LLM_API_KEY",
+    "LLM_BASE_URL",
     "EMBEDDING_API_KEY",
     "MODEL_NAME",
     "EMBEDDING_MODEL",
@@ -124,6 +128,119 @@ def test_defaults_applied_when_only_required_vars_set(tmp_path: Path) -> None:
     assert settings.embedding_timeout_seconds == DEFAULT_EMBEDDING_TIMEOUT_SECONDS
     assert settings.embedding_max_retries == DEFAULT_EMBEDDING_MAX_RETRIES
     assert settings.max_response_bytes == DEFAULT_MAX_RESPONSE_BYTES
+
+
+def test_llm_base_url_defaults_when_unset_or_blank(tmp_path: Path) -> None:
+    env = _base_env(tmp_path)
+    assert load_settings(env).llm_base_url == DEFAULT_LLM_BASE_URL
+    env["LLM_BASE_URL"] = "   "
+    assert load_settings(env).llm_base_url == DEFAULT_LLM_BASE_URL
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("https://api.example.com/v1", "https://api.example.com/v1"),
+        ("  https://api.example.com/v1/  ", "https://api.example.com/v1"),
+        ("https://api.example.com", "https://api.example.com"),
+        ("https://api.example.com:8443/v1//", "https://api.example.com:8443/v1"),
+        ("https://[::1]:8443/v1", "https://[::1]:8443/v1"),  # an IPv6 literal is a valid host
+        ("HTTPS://api.example.com/v1", "HTTPS://api.example.com/v1"),  # case-insensitive scheme
+    ],
+)
+def test_llm_base_url_accepts_https_and_strips_trailing_slash(
+    tmp_path: Path, raw: str, expected: str
+) -> None:
+    env = _base_env(tmp_path)
+    env["LLM_BASE_URL"] = raw
+    assert load_settings(env).llm_base_url == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "http://api.example.com/v1",  # cleartext: the key and the prompt would travel unencrypted
+        "ftp://api.example.com/v1",
+        "api.example.com/v1",
+        "not a url",
+        "https://",
+        "https:///v1",
+        "https://user:pw-SECRET@api.example.com/v1",
+        "https://user@api.example.com/v1",
+        "https://api.example.com/v1?api-version=2024-01-01",
+        "https://api.example.com/v1?",
+        "https://api.example.com/v1#frag",
+        "https://api.example.com:notaport/v1",
+        "https://api.example.com:99999/v1",
+        "https://api.example.com:/v1",  # an empty port
+        "https://@api.example.com/v1",  # empty userinfo is still userinfo
+        "https://api.example.com/v1?/",
+        "https://api.example.com/v1 x",  # whitespace inside
+        "https://api.example.com/v1\nx",  # a control character inside
+        "https://good.example.com\\.evil.example.com/v1",  # a backslash: parsers disagree on it
+        "https://api.ex\u00e4mple.com/v1",  # non-ASCII host
+        "https://[::1]evil.example.com/v1",  # urllib: host "::1", no port
+        "https://api.example.com:443@evil.example.com/v1",  # userinfo that looks like a port
+        "https://[::1/v1",  # unclosed bracket
+    ],
+)
+def test_llm_base_url_rejects_unsafe_values_without_echoing_them(tmp_path: Path, raw: str) -> None:
+    env = _base_env(tmp_path)
+    env["LLM_BASE_URL"] = raw
+    with pytest.raises(ConfigError, match="LLM_BASE_URL must be an https URL") as exc_info:
+        load_settings(env)
+    _assert_no_values_leak(exc_info.value, env)
+    # `raise ... from None` would still leave the parser's ValueError (which can echo part of the
+    # URL) reachable as __context__, so the error is raised outside the except block.
+    assert exc_info.value.__cause__ is None
+    assert exc_info.value.__context__ is None
+
+
+@pytest.mark.parametrize("var_name", ["TOP_K", "LLM_TIMEOUT_SECONDS", "LLM_MAX_RETRIES"])
+def test_invalid_numeric_value_is_not_kept_as_exception_context(
+    tmp_path: Path, var_name: str
+) -> None:
+    env = _base_env(tmp_path)
+    env[var_name] = "not-a-number-SECRET"
+    with pytest.raises(ConfigError) as exc_info:
+        load_settings(env)
+    assert exc_info.value.__cause__ is None
+    assert exc_info.value.__context__ is None
+
+
+def test_llm_retry_and_timeout_have_upper_bounds(tmp_path: Path) -> None:
+    ok = _base_env(tmp_path) | {"LLM_MAX_RETRIES": "10", "LLM_TIMEOUT_SECONDS": "600"}
+    settings = load_settings(ok)
+    assert settings.llm_max_retries == MAX_LLM_MAX_RETRIES == 10
+    assert settings.llm_timeout_seconds == MAX_LLM_TIMEOUT_SECONDS == 600.0
+
+    for name, bad in [
+        ("LLM_MAX_RETRIES", "11"),
+        ("LLM_MAX_RETRIES", "100000"),
+        ("LLM_TIMEOUT_SECONDS", "600.5"),
+        ("LLM_TIMEOUT_SECONDS", "1e10"),
+    ]:
+        env = _base_env(tmp_path)
+        env[name] = bad
+        with pytest.raises(ConfigError, match=f"{name} must be at most") as exc_info:
+            load_settings(env)
+        _assert_no_values_leak(exc_info.value, env)
+
+
+@pytest.mark.parametrize("var_name", ["LLM_TIMEOUT_SECONDS", "EMBEDDING_TIMEOUT_SECONDS"])
+@pytest.mark.parametrize("bad", ["nan", "inf", "-inf", "NaN", "Infinity"])
+def test_timeouts_must_be_finite(tmp_path: Path, var_name: str, bad: str) -> None:
+    # Without the isfinite check, "nan" passes `value <= 0.0` (False) and "inf" is accepted.
+    env = _base_env(tmp_path)
+    env[var_name] = bad
+    with pytest.raises(ConfigError, match="positive finite number"):
+        load_settings(env)
+
+
+def test_llm_base_url_is_excluded_from_settings_repr(tmp_path: Path) -> None:
+    env = _base_env(tmp_path)
+    env["LLM_BASE_URL"] = "https://internal-host.example.com/v1"
+    assert "internal-host" not in repr(load_settings(env))
 
 
 def test_spec_fixed_default_values_are_pinned() -> None:

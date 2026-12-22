@@ -47,11 +47,6 @@ def search(
         hits = [hit for hit in hits if hit.score >= min_score]
     elapsed_ms = (time.perf_counter() - start) * 1000.0
 
-    best_score = f"{hits[0].score:.4f}" if hits else "none"
-    logger.debug(
-        "search completed: hits=%d best_score=%s duration_ms=%.2f",
-        len(hits),
-        best_score,
-        elapsed_ms,
-    )
+    # Scores are deliberately not logged (spec 19 req 6): only the count and the latency.
+    logger.debug("search completed: hits=%d duration_ms=%.2f", len(hits), elapsed_ms)
     return hits

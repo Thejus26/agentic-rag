@@ -45,6 +45,11 @@ class FakeLLM:
         self._cursor = 0
         self.calls: list[tuple[tuple[Message, ...], tuple[ToolSchema, ...], str]] = []
 
+    @property
+    def remaining(self) -> int:
+        """Number of scripted replies not yet used."""
+        return len(self._script) - self._cursor
+
     def send(
         self,
         messages: Sequence[Message],

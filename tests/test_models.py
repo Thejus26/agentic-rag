@@ -62,6 +62,12 @@ def test_message_builders_and_validation() -> None:
     assert tool_msg.content == "hit"
 
 
+@pytest.mark.parametrize("call_id", [None, ""])
+def test_tool_message_requires_a_call_id(call_id: str | None) -> None:
+    with pytest.raises(ValueError, match="tool_call_id"):
+        Message(role="tool", content="result", tool_call_id=call_id)
+
+
 def test_llm_response_is_final() -> None:
     assert LLMResponse(text="done").is_final is True
     req = ToolRequest(id="call_1", name="search", arguments={})
@@ -166,3 +172,36 @@ def test_all_models_are_frozen() -> None:
     for instance, attr in instances:
         with pytest.raises(FrozenInstanceError):
             setattr(instance, attr, "changed")
+
+
+def test_tool_call_id_must_not_be_blank() -> None:
+    with pytest.raises(ValueError, match="tool_call_id"):
+        Message(role="tool", content="result", tool_call_id="   ")
+
+
+def test_message_role_is_checked_at_runtime() -> None:
+    with pytest.raises(ValueError, match="role"):
+        Message(role="system", content="x")  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("role", ["user", "tool"])
+def test_only_an_assistant_message_can_carry_tool_requests(role: str) -> None:
+    request = ToolRequest(id="c1", name="search", arguments={})
+    with pytest.raises(ValueError, match="tool_requests"):
+        Message(
+            role=role,  # type: ignore[arg-type]
+            content="x",
+            tool_requests=(request,),
+            tool_call_id="c1" if role == "tool" else None,
+        )
+
+
+def test_tool_request_id_must_not_be_blank() -> None:
+    with pytest.raises(ValueError, match="id must not be empty"):
+        ToolRequest(id="   ", name="search", arguments={})
+
+
+@pytest.mark.parametrize("role", ["user", "assistant"])
+def test_only_a_tool_message_can_carry_a_tool_call_id(role: str) -> None:
+    with pytest.raises(ValueError, match="tool_call_id"):
+        Message(role=role, content="x", tool_call_id="c1")  # type: ignore[arg-type]

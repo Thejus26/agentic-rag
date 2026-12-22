@@ -31,9 +31,9 @@ Relation to the roadmap: second task of Sprint 3. Used by spec 13 (the tool). Th
 
 **Search (`retrieval/search.py`, subtask 3.2.1)**
 1. `search(query: str, embedder: EmbeddingClient, store: ReadableStore, *, top_k: int, min_score: float | None = None) -> list[SearchHit]`. The module imports only `errors`, `models`, the `EmbeddingClient` and `ReadableStore` protocols and the standard library. It takes the read-only store type, so it cannot write.
-2. A blank (empty or whitespace-only) `query`, or `top_k` below 1, raises `ValueError`. Callers clean and bound the query first (spec 13).
+2. A blank (empty or whitespace-only) `query`, or `top_k` below 1, or a `min_score` that is NaN, raises `ValueError`, before any embed call (a NaN threshold would otherwise silently drop every hit; added after review). Callers clean and bound the query first (spec 13).
 3. Before searching, it checks that `embedder.model_name` equals `store.metadata.embedding_model`; otherwise it raises `RetrievalIndexError("the index was built with a different embedding model")` (defense in depth: `open_store` already checks at startup; inferred from the "querying with a different embedder is an error" rule).
-4. It embeds the query with one call, `embedder.embed([query])`, and queries the store with that vector and `top_k`. A wrong vector size raises `RetrievalIndexError` from the store (spec 09).
+4. It embeds the query with one call, `embedder.embed([query])`, and queries the store with that vector and `top_k`. If the embedder returns anything other than exactly one vector, `search` raises `EmbeddingError("the embedder returned an unexpected number of vectors")` (added after review; a misbehaving embedder must not surface as a raw `IndexError`). A wrong vector size raises `RetrievalIndexError` from the store (spec 09).
 5. When `min_score` is not `None`, hits with `score < min_score` are dropped (a hit equal to the threshold is kept). The default is `None`: no threshold. The value, if any, is decided in spec 25 and then added to `Settings` (inferred, see section 10).
 6. The result keeps the store's order (best first, ties broken by chunk ID) and has at most `top_k` hits. No hits is an empty list, never an error.
 7. `EmbeddingError` and `RetrievalIndexError` propagate unchanged. The function logs one `DEBUG` line (hit count, best score, duration). It never logs the query text or chunk text here (the tool logs the sanitized query).
@@ -119,7 +119,7 @@ class CitationLog:
     def reset(self) -> None: ...
 ```
 
-Raises: `ValueError` (bad arguments, refused citation), `EmbeddingError`, `RetrievalIndexError` (from the embedder and store).
+Raises: `ValueError` (bad arguments including a NaN `min_score`, refused citation), `EmbeddingError` (from the embedder, or when it returns other than one vector), `RetrievalIndexError` (model mismatch, or from the store).
 
 ## 9. Edge Cases and Error Handling
 
@@ -133,7 +133,7 @@ Raises: `ValueError` (bad arguments, refused citation), `EmbeddingError`, `Retri
 
 ## 10. Open Questions and Assumptions
 
-- **Blocking decision (import cycle)**: `retrieval/format.py` needs `clean_text`, which spec 04 places in `tools/_text.py`. Importing `agentic_rag.tools._text` first runs `tools/__init__.py`, which imports the tool modules, which import `retrieval`, which is still half-loaded. Starting from `agentic_rag.retrieval.format` this fails with an `ImportError`. Two fixes: move the helper to `src/agentic_rag/text.py` and update specs 04 and 10 and `project-structure.md` (recommended; it also settles spec 04 open question 10), or make `tools/__init__.py` import the tool modules only inside `build_default_registry`. This spec assumes the helper is importable without the cycle.
+- **Resolved (import cycle): the helper moved to `src/agentic_rag/text.py`, the recommended fix, and specs 04 and 10 and `project-structure.md` were updated.** Original problem: `retrieval/format.py` needs `clean_text`, which spec 04 placed in `tools/_text.py`. Importing `agentic_rag.tools._text` first runs `tools/__init__.py`, which imports the tool modules, which import `retrieval`, which is still half-loaded. Starting from `agentic_rag.retrieval.format` this fails with an `ImportError`. Two fixes: move the helper to `src/agentic_rag/text.py` and update specs 04 and 10 and `project-structure.md` (recommended; it also settles spec 04 open question 10), or make `tools/__init__.py` import the tool modules only inside `build_default_registry`. This spec assumes the helper is importable without the cycle.
 - **Assumption (roadmap open question 12)**: no relevance threshold at first (`min_score=None`). If spec 25 adopts one, `Settings` gains a `min_score` field and spec 02 is updated.
 - **Assumption**: a refused citation raises `ValueError`, because the error tree has no citation error. A dedicated `RagError` subclass would be clearer if the answer check needs to catch it separately.
 - **Assumption**: the 300-character overhead bound and the notice line are chosen here; the roadmap names neither.

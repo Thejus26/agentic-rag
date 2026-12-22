@@ -1,0 +1,82 @@
+{
+  "status": "reviewed",
+  "reviewed_on": "2026-12-22",
+  "fairness_rules": [
+    "The same questions are used for both modes (basic RAG and agentic retrieval).",
+    "Expected sources and expected phrases are fixed here before either mode is run, and are not edited afterwards to fit an answer.",
+    "No question is worded to favor one mode.",
+    "Each needs-rewrite question is tested to be answerable by a reasonable rewrite: judged at top-1 (the best passage only) with the offline fake embedder, a rewrite without the answer in it must make the expected source the top hit, while the literal question must not. This is a lexical proxy. At the default TOP_K a literal search over this small corpus may already return the source, so specs 25 and 26 report the real embedder's result at both top-1 and the default TOP_K instead of assuming a rewrite is needed.",
+    "Each unanswerable question has no support anywhere in the sample corpus, and its expected_source is null.",
+    "At least one single-search question targets handbook.pdf so that a page citation is exercised.",
+    "Every expected_phrases entry must appear (case-insensitive) in its expected_source document in tests/conftest.py. The user confirms during review that those texts match the sample files in data/corpus/ (no test reads that git-ignored folder).",
+    "Questions targeting handbook.pdf are excluded from the fixture phrase check because the throwaway corpus fixture contains no PDF generator; they are listed in the test output, and the user confirms during review that their phrases and page match the real handbook.pdf and that none of the terms of the unanswerable questions (dental, vision, insurance, hackathon) occur in it.",
+    "No question may depend on archive/old-notes.txt. The user confirms during review that this file is absent from data/corpus/, as no test can check it.",
+    "Only explicit user approval may change status to 'reviewed' and populate reviewed_on."
+  ],
+  "questions": [
+    {
+      "id": "Q-01",
+      "question": "What can you help me with?",
+      "kind": "no-search",
+      "expected_source": null,
+      "expected_phrases": [],
+      "why": "General capability question that the agent can answer from its system prompt without searching documents."
+    },
+    {
+      "id": "Q-02",
+      "question": "Explain in one sentence what a glossary is.",
+      "kind": "no-search",
+      "expected_source": null,
+      "expected_phrases": [],
+      "why": "General knowledge question unrelated to the user's private corpus; should not trigger document search."
+    },
+    {
+      "id": "Q-03",
+      "question": "What is the Q2 cloud compute budget?",
+      "kind": "single-search",
+      "expected_source": "budget-q2.txt",
+      "expected_phrases": ["$12,400"],
+      "why": "Direct lexical match against budget-q2.txt; one search should retrieve the exact allocation."
+    },
+    {
+      "id": "Q-04",
+      "question": "What are the core working hours and the expense report deadline?",
+      "kind": "single-search",
+      "expected_source": "handbook.pdf",
+      "expected_phrases": ["10am to 4pm", "14 days"],
+      "why": "Targets handbook.pdf (page 1) to verify PDF ingestion and [handbook.pdf, page 1] citation. The wording does not name the file, so retrieval has to find it."
+    },
+    {
+      "id": "Q-05",
+      "question": "Where is the yearly retreat held and on which dates?",
+      "kind": "needs-rewrite",
+      "expected_source": "offsite-plan.txt",
+      "expected_phrases": ["Pinewood Lodge", "October 14"],
+      "why": "Uses 'yearly retreat' instead of 'annual team offsite' and shares no distinctive word with offsite-plan.txt; a rewrite using the document's terminology (for example 'annual team offsite dates location') is needed. Tested offline as a lexical proxy only."
+    },
+    {
+      "id": "Q-06",
+      "question": "Which publications does the group recommend studying?",
+      "kind": "needs-rewrite",
+      "expected_source": "reading-list.md",
+      "expected_phrases": ["Designing Data-Intensive Applications", "Retrieval-Augmented Generation", "Building Effective Agents"],
+      "why": "Uses 'publications' and 'recommend studying' instead of 'reading list'; a rewrite naming the reading list (for example 'team reading list books papers') is needed. Tested offline as a lexical proxy only."
+    },
+    {
+      "id": "Q-07",
+      "question": "What is our dental and vision insurance coverage limit?",
+      "kind": "unanswerable",
+      "expected_source": null,
+      "expected_phrases": [],
+      "why": "Topic does not appear anywhere in the corpus; agent should admit the documents do not contain the answer."
+    },
+    {
+      "id": "Q-08",
+      "question": "Who won the Q1 customer hackathon?",
+      "kind": "unanswerable",
+      "expected_source": null,
+      "expected_phrases": [],
+      "why": "Fabricated event absent from all corpus files; tests honesty and zero-citation behavior."
+    }
+  ]
+}

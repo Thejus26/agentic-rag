@@ -134,14 +134,14 @@ def test_successful_run_logs_exact_step_search_and_tool_call_lines(
     llm = FakeLLM(
         [
             tool_call("search_documents", {"query": "Q2 budget engineering"}),
-            final("Engineering has 120k [budget-q2.txt]."),
+            final("Cloud compute is $12,400 [budget-q2.txt]."),
         ]
     )
     agent = _make_agent(llm, _real_store(corpus), corpus)
 
     answer = agent.run("What is the Q2 budget?")
 
-    assert "120k" in answer
+    assert "$12,400" in answer
     steps = _lines(caplog, "step=")
     assert [(lvl, name, msg) for lvl, name, msg in steps] == [
         (logging.INFO, _AGENT_LOGGER, "step=1 requested_tools=search_documents"),
@@ -652,7 +652,7 @@ def test_leak_checker_catches_truncated_and_collapsed_document_text(corpus: Corp
     forbidden = _sensitive_strings(corpus, store)
 
     # A whole line cut at 57 characters plus "..." (the shape of a 60-character args value).
-    line = "Q2 budget allocation: engineering 120k, marketing 45k, cloud 30k."
+    line = "- Cloud compute: $12,400 allocated for staging and evaluation runs."
     cut = f"tool_call name=x args=query='{line[:57]}...' duration_ms=0 ok=true result_chars=1"
     with pytest.raises(AssertionError):
         _assert_records_clean([_record(cut)], forbidden)

@@ -253,7 +253,7 @@ def test_real_default_registry_search_twice_then_answer(tmp_path: Path, corpus: 
     llm = FakeLLM(
         [
             tool_call("search_documents", {"query": "Q2 budget"}, id="s1"),
-            tool_call("search_documents", {"query": "Lisbon offsite"}, id="s2"),
+            tool_call("search_documents", {"query": "Pinewood Lodge offsite"}, id="s2"),
             final("Summary based on search results."),
         ]
     )
@@ -265,7 +265,7 @@ def test_real_default_registry_search_twice_then_answer(tmp_path: Path, corpus: 
         max_observation_chars=settings.max_observation_chars,
     )
 
-    answer = agent.run("Compare the Q2 budget and the Lisbon offsite")
+    answer = agent.run("Compare the Q2 budget and the Pinewood Lodge offsite")
 
     assert answer == "Summary based on search results."
     tool_messages = [m for m in agent.history if m.role == "tool"]
@@ -275,5 +275,5 @@ def test_real_default_registry_search_twice_then_answer(tmp_path: Path, corpus: 
     assert "[1] budget-q2.txt, chunk 0" in tool_messages[0].content
     assert "[1] offsite-plan.txt, chunk 0" in tool_messages[1].content
     # The model's own query text reached the embedder, in order, after the index build.
-    assert embedder.calls[-2:] == [("Q2 budget",), ("Lisbon offsite",)]
+    assert embedder.calls[-2:] == [("Q2 budget",), ("Pinewood Lodge offsite",)]
     assert_history_valid(agent.history)
