@@ -134,6 +134,7 @@ Verbosity flags:
 
 1. **Agentic vs. basic retrieval on a small corpus** ([docs/comparison.md](docs/comparison.md)):
    - *What happened:* In the first 8-question comparison, agentic retrieval skipped the pointless search on `Q-01` (meta question) where basic RAG searched and answered poorly, but cost about twice the model calls (15 vs 8). The unanswerable questions `Q-07` and `Q-08` ended in `APIError` or `RateLimitError` instead of an answer. After the fixes in entries 2 and 3, the agent repeated near-identical searches when there was nothing to find: `Q-07` still never finished, and `Q-08` finished with an honest "not found" only on a second attempt.
+   - *Rerun:* With `gemini-3.5-flash-lite` (2026-12-22) all 16 runs finished. By manual review of the saved answers (done by Claude), agentic got 8/8 and basic 5/8, with 18 model calls against 8. The model changed too, so this does not show what the fixes alone did.
    - *Why:* The corpus was small enough (20 chunks) that `TOP_K=5` found everything in one literal search, so `needs-rewrite` questions (`Q-05`, `Q-06`) did not actually test rewriting.
    - *What I did:* Recorded the limits honestly in `docs/comparison.md` and kept both the initial run and the post-fix rerun.
 
@@ -145,7 +146,7 @@ Verbosity flags:
 3. **Citation parser missed fullwidth brackets and zero-width characters** ([docs/comparison.md](docs/comparison.md)):
    - *What happened:* Valid answers citing `【budget-q2.txt, chunk 0】` or containing a zero-width space (`U+200B`) or look-alike hyphen were marked `wrong` by the citation check.
    - *Why:* `find_cited_refs` only matched ASCII square brackets `[...]`.
-   - *What I did:* Updated `find_cited_refs` to parse `【…】` citations, strip zero-width characters, and normalize look-alike hyphens and narrow no-break spaces.
+   - *What I did:* Updated `find_cited_refs` to parse `【…】` citations, strip zero-width characters, and normalize look-alike hyphens and narrow no-break spaces. A later run showed `[a.md, b.md]` being read as one file name; a `,` or `;` after a known extension now ends a source.
 
 4. **Chunk size and `TOP_K` measurements tied on the sample corpus** ([docs/retrieval-decisions.md](docs/retrieval-decisions.md)):
    - *What happened:* Baseline `1000/200/5` (20 chunks), `500/100/5` (36 chunks), and `1000/200/3` (20 chunks) all scored `4/4` at rank `1.00` with `BAAI/bge-small-en-v1.5`, with only a `0.02–0.03` score gap.
@@ -175,4 +176,4 @@ Verbosity flags:
 - **Same model judges relevance:** The answering LLM also decides whether retrieved passages are sufficient.
 - **Citation check warns only:** Unretrieved or malformed citations only log a warning; the answer is still returned.
 - **Scripted tests ≠ real model behavior:** Offline tests verify loop and tool mechanics, not real LLM judgment.
-- **Small comparison sample:** `docs/comparison.md` covers 8 questions with one run each; non-determinism affects individual rows.
+- **Small comparison sample:** `docs/comparison.md` covers 8 questions, run once per model and code state; non-determinism affects individual rows.
