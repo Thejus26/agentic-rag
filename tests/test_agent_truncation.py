@@ -255,7 +255,11 @@ def test_warning_logged_only_when_truncated_without_observation_text(
         agent.run("go")
 
     expected_removed = len(secret_payload) - max_chars
-    records = [r for r in caplog.records if r.name == "agentic_rag.agent"]
+    records = [
+        r
+        for r in caplog.records
+        if r.name == "agentic_rag.agent" and r.getMessage().startswith("observation_truncated ")
+    ]
     assert len(records) == 1
     record = records[0]
     assert record.levelno == logging.WARNING
@@ -294,11 +298,16 @@ def test_warning_sanitizes_model_controlled_tool_name(
         result = agent._dispatch(ToolRequest(id="u1", name="ev\nil", arguments={}))
 
     assert result.is_error is True
-    records = [r for r in caplog.records if r.name == "agentic_rag.agent"]
+    records = [
+        r
+        for r in caplog.records
+        if r.name == "agentic_rag.agent" and r.getMessage().startswith("observation_truncated ")
+    ]
     assert len(records) == 1
     message = records[0].getMessage()
     assert "\n" not in message
-    assert message.startswith("observation_truncated name=ev il removed_chars=")
+    # A name with a space is single-quoted so it stays one token (spec 19 grammar).
+    assert message.startswith("observation_truncated name='ev il' removed_chars=")
 
 
 def test_real_default_registry_search_observation_truncated(tmp_path: Path, corpus: Corpus) -> None:
