@@ -58,6 +58,44 @@ class LLMClient(Protocol):
         """Send a conversation and tool schemas to the model and return its reply."""
 
 
+def _serialize_tool_call(request: ToolRequest) -> dict[str, Any]:
+    """Serialize one earlier tool call for replay in an assistant message."""
+    call: dict[str, Any] = {
+        "id": _clean(request.id),
+        "type": "function",
+        "function": {
+            "name": _clean(request.name),
+            "arguments": (
+                json.dumps(request.arguments)
+                if isinstance(request.arguments, dict)
+                else _clean(request.arguments)
+            ),
+        },
+    }
+    # Sent only if the provider gave one, so requests to other providers do not change.
+    if request.thought_signature is not None:
+        call["extra_content"] = {"google": {"thought_signature": request.thought_signature}}
+    return call
+
+
+def _parse_thought_signature(call: dict[str, Any]) -> str | None:
+    """Return ``extra_content.google.thought_signature`` from a reply's tool call, if usable.
+
+    Only this one string is kept, so no other provider data is replayed. A value that cannot be
+    encoded is dropped: altering it would not help, as the provider needs it unchanged.
+    """
+    extra = call.get("extra_content")
+    google = extra.get("google") if isinstance(extra, dict) else None
+    signature = google.get("thought_signature") if isinstance(google, dict) else None
+    if not isinstance(signature, str) or not signature:
+        return None
+    try:
+        signature.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return signature
+
+
 def _build_request_body(
     model_name: str,
     messages: Sequence[Message],
@@ -82,21 +120,7 @@ def _build_request_body(
         elif msg.role == "assistant" and msg.tool_requests:
             # json.dumps escapes non-ASCII (ensure_ascii), so a dict of arguments is always safe;
             # a raw string kept from an invalid reply is cleaned like any other text.
-            tool_calls = [
-                {
-                    "id": _clean(req.id),
-                    "type": "function",
-                    "function": {
-                        "name": _clean(req.name),
-                        "arguments": (
-                            json.dumps(req.arguments)
-                            if isinstance(req.arguments, dict)
-                            else _clean(req.arguments)
-                        ),
-                    },
-                }
-                for req in msg.tool_requests
-            ]
+            tool_calls = [_serialize_tool_call(req) for req in msg.tool_requests]
             payload_messages.append(
                 {
                     "role": "assistant",
@@ -230,7 +254,12 @@ def _parse_response_body(raw_bytes: bytes) -> LLMResponse:
             arguments = _parse_tool_arguments(fn["arguments"])
             request: ToolRequest | None
             try:
-                request = ToolRequest(id=call_id, name=name, arguments=arguments)
+                request = ToolRequest(
+                    id=call_id,
+                    name=name,
+                    arguments=arguments,
+                    thought_signature=_parse_thought_signature(call),
+                )
             except ValueError:
                 # The checks above are stricter today; this keeps a future tightening of
                 # ToolRequest from escaping send() as a bare ValueError. Raised outside the block.

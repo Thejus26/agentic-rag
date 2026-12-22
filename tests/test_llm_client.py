@@ -978,3 +978,80 @@ def test_tool_request_construction_failure_cannot_escape_as_value_error(
         _send(_client(tmp_path, handler))
     assert str(exc_info.value) == "malformed reply from the model API"
     assert exc_info.value.__context__ is None
+
+
+def _signed_call(extra_content: Any = None) -> dict[str, Any]:
+    call: dict[str, Any] = {
+        "id": "call-1",
+        "type": "function",
+        "function": {"name": "search_documents", "arguments": '{"query": "q"}'},
+    }
+    if extra_content is not None:
+        call["extra_content"] = extra_content
+    return call
+
+
+def _replayed_call(tmp_path: Path, call: dict[str, Any]) -> dict[str, Any]:
+    """Receive *call* from the model, replay it with its result, and return what was sent."""
+    handler, seen = _scripted([lambda: _ok_reply(content=None, tool_calls=[call]), _ok()])
+    client = _client(tmp_path, handler)
+    requests = _send(client).tool_requests
+    client.send(
+        [
+            Message(role="user", content="q"),
+            Message(role="assistant", content="", tool_requests=requests),
+            Message(role="tool", content="r", tool_call_id="call-1"),
+        ],
+        [],
+        "",
+    )
+    sent: dict[str, Any] = json.loads(seen[1].content)["messages"][1]["tool_calls"][0]
+    return sent
+
+
+def test_thought_signature_is_replayed_unchanged(tmp_path: Path) -> None:
+    extra = {"google": {"thought_signature": "c2ln+bmF0/dXJl=="}}
+    assert _replayed_call(tmp_path, _signed_call(extra))["extra_content"] == extra
+
+
+def test_only_the_thought_signature_is_replayed(tmp_path: Path) -> None:
+    extra = {"google": {"thought_signature": "abc", "other": 1}, "vendor": "x"}
+    sent = _replayed_call(tmp_path, _signed_call(extra))
+    assert sent["extra_content"] == {"google": {"thought_signature": "abc"}}
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        None,
+        "text",
+        [],
+        {"google": None},
+        {"google": "text"},
+        {"google": {}},
+        {"google": {"thought_signature": 5}},
+        {"google": {"thought_signature": ""}},
+        {"google": {"thought_signature": "\ud800"}},
+    ],
+)
+def test_reply_without_a_usable_signature_replays_no_extra_content(
+    tmp_path: Path, extra: Any
+) -> None:
+    # httpx cannot build a JSON body holding a lone surrogate, so send that case as raw bytes.
+    call = _signed_call(extra)
+    body = json.dumps({"choices": [{"message": {"content": None, "tool_calls": [call]}}]})
+    handler, _seen = _scripted([lambda: httpx.Response(200, content=body.encode("ascii"))])
+    requests = _send(_client(tmp_path, handler)).tool_requests
+    assert requests[0].thought_signature is None
+    replay, seen = _scripted([_ok()])
+    _client(tmp_path, replay).send(
+        [
+            Message(role="user", content="q"),
+            Message(role="assistant", content="", tool_requests=requests),
+            Message(role="tool", content="r", tool_call_id="call-1"),
+        ],
+        [],
+        "",
+    )
+    sent = json.loads(seen[0].content)["messages"][1]["tool_calls"][0]
+    assert set(sent) == {"id", "type", "function"}

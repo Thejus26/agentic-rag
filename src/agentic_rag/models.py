@@ -32,6 +32,8 @@ class ToolRequest:
     id: str
     name: str
     arguments: dict[str, Any] | str
+    # Opaque token some providers (Gemini 3+) attach to a call and require back unchanged.
+    thought_signature: str | None = None
 
     def __post_init__(self) -> None:
         if not self.id.strip():

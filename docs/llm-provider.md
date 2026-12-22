@@ -74,6 +74,21 @@ we could not confirm are marked **unverified**.*
   the run ends with an `APIError`. To be settled by the live smoke test in spec 27; the fix would be
   to replay `"{}"` for such calls.
 
+## Alternative provider: Google Gemini
+
+*Added 2026-12-22.* Gemini's OpenAI-compatible endpoint
+(`https://generativelanguage.googleapis.com/v1beta/openai`) works with the same client.
+
+- **Thought signatures:** Gemini 3 and later attach
+  `extra_content.google.thought_signature` to a tool call and answer HTTP 400 if it is not sent back
+  with that call. The client keeps that one string (`ToolRequest.thought_signature`) and replays it
+  unchanged. The rest of `extra_content` is dropped, and nothing is added for providers that send
+  none. Source: <https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures>.
+- **Privacy:** free-tier content is used to improve Google's products
+  (<https://ai.google.dev/gemini-api/docs/pricing>).
+- **Live run (2026-12-22):** one question with `gemini-3.5-flash-lite` on the sample corpus searched
+  once and answered with a citation; the request carrying the tool result was accepted.
+
 ## Reply handling in this client
 
 - Only `choices[0]` is used. `content` may be `null`. Text and tool calls together are both kept.
@@ -172,5 +187,6 @@ Dividing the per-phase timeouts instead would cut off slow but valid non-streami
 
 ## Privacy
 
-The full prompt, including passages retrieved from the user's own documents, is sent to Groq on
-every call. The README states this (spec 28).
+The full prompt, including passages retrieved from the user's own documents, is sent on every call
+to the provider at `LLM_BASE_URL` (Groq by default, Google if configured for Gemini, see above).
+The README states this (spec 28).

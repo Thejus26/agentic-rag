@@ -45,6 +45,18 @@ Optional, with defaults:
 
 The first ingest downloads the embedding model into `data/model-cache/`.
 
+### Using Google Gemini instead of Groq
+
+Set these in `.env` (no re-ingest needed, since embeddings are local):
+
+```
+LLM_API_KEY=your-gemini-key
+LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+MODEL_NAME=gemini-3.5-flash-lite
+```
+
+On the free tier, Google [uses your content to improve its products](https://ai.google.dev/gemini-api/docs/pricing), including questions and retrieved passages. Use it only with documents you can share that way. Rate limits differ per model; see your limits in AI Studio.
+
 > **Privacy warning:** Only point `CORPUS_DIR` at documents you are willing to index and send to the providers. Never point it at a folder of irreplaceable or sensitive files without understanding what leaves your machine. With the default setup:
 > - **Ingest and search** run the embedding model locally, so documents and queries are not sent anywhere to be embedded.
 > - **Every question you type** is sent to the LLM provider, along with the search queries the model writes.
