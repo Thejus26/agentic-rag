@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import logging
 import time
+import traceback
+from dataclasses import dataclass
+from pathlib import Path
 
 from agentic_rag.errors import (
     EmbeddingError,
@@ -15,6 +18,7 @@ from agentic_rag.errors import (
 from agentic_rag.llm import LLMClient
 from agentic_rag.logtext import safe_log_text
 from agentic_rag.models import Message, ToolRequest, ToolResult
+from agentic_rag.retrieval.citations import CitationLog, CitedRef, find_cited_refs
 from agentic_rag.tools.registry import MAX_TOOL_NAME_LOG_CHARS, ToolRegistry
 
 logger = logging.getLogger(__name__)
@@ -35,7 +39,12 @@ def _log_token(value: object, max_chars: int) -> str:
     text = safe_log_text(value, max_chars)
     if text and not any(ch.isspace() or ch in ",'=\\" for ch in text):
         return text
-    return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
+    return "'" + _escape_quoted(text) + "'"
+
+
+def _escape_quoted(text: str) -> str:
+    """Escape backslashes, then quotes, so ``text`` cannot close a single-quoted log value."""
+    return text.replace("\\", "\\\\").replace("'", "\\'")
 
 
 def _summarize_args(arguments: object) -> str:
@@ -63,6 +72,15 @@ def _truncate(text: str, max_chars: int) -> str:
     return text[:max_chars] + _TRUNCATION_MARKER_TEMPLATE.format(n=removed)
 
 
+@dataclass(frozen=True)
+class AnswerCheck:
+    """Summary of citation checks performed on the latest final answer."""
+
+    cited: tuple[CitedRef, ...]
+    not_retrieved: tuple[CitedRef, ...]
+    retrieved_sources: tuple[str, ...]
+
+
 class Agent:
     """Bounded tool-calling agent that delegates retrieval decisions to the model."""
 
@@ -74,6 +92,7 @@ class Agent:
         system_prompt: str,
         max_iterations: int,
         max_observation_chars: int,
+        citations: CitationLog | None = None,
     ) -> None:
         if not system_prompt:
             raise ValueError("system_prompt must not be empty")
@@ -87,7 +106,14 @@ class Agent:
         self._system_prompt = system_prompt
         self._max_iterations = max_iterations
         self._max_observation_chars = max_observation_chars
+        self._citations = citations
+        self._last_answer_check: AnswerCheck | None = None
         self._history: list[Message] = []
+
+    @property
+    def last_answer_check(self) -> AnswerCheck | None:
+        """Return the citation check for the most recent completed answer."""
+        return self._last_answer_check
 
     @property
     def history(self) -> tuple[Message, ...]:
@@ -95,8 +121,9 @@ class Agent:
         return tuple(self._history)
 
     def reset(self) -> None:
-        """Clear the conversation history."""
+        """Clear the conversation history and the last answer check."""
         self._history.clear()
+        self._last_answer_check = None
 
     def run(self, user_input: str) -> str:
         """Run the bounded tool-calling loop for one user message."""
@@ -130,7 +157,15 @@ class Agent:
             logger.info("step=%d requested_tools=%s", step, requested)
 
             if not response.tool_requests:
-                self._history.append(Message.assistant(response.text))
+                # Build and append the assistant turn first: Message.assistant rejects an empty
+                # reply, and a failure there must leave last_answer_check at its previous value.
+                assistant = Message.assistant(response.text)
+                check = self._safe_check(response.text)
+                self._history.append(assistant)
+                if self._citations is not None:
+                    # Replaced on every answer: a failed check leaves None, never the previous
+                    # question's result, so a reader cannot mistake it for this answer's check.
+                    self._last_answer_check = check
                 return response.text
 
             # Dispatch first, then append the assistant turn and all results together. If a
@@ -143,6 +178,45 @@ class Agent:
 
         logger.warning("max_iterations_reached iterations=%d", self._max_iterations)
         raise MaxIterationsError(self._max_iterations)
+
+    def _safe_check(self, answer: str) -> AnswerCheck | None:
+        """Run the citation check without ever letting it break the answer.
+
+        The check only logs, so an unexpected failure is reported and the answer is still
+        returned. ``None`` means "no check was made" (no log attached, or the check failed).
+        The report holds the exception type and the innermost frame (file name and line) only:
+        the exception message could contain answer text.
+        """
+        if self._citations is None:
+            return None
+        try:
+            return self._check_answer_citations(answer, self._citations)
+        except Exception as exc:
+            frames = traceback.extract_tb(exc.__traceback__)
+            where = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "unknown"
+            logger.warning("answer_check_failed type=%s where=%s", type(exc).__name__, where)
+            return None
+
+    def _check_answer_citations(self, answer: str, citations: CitationLog) -> AnswerCheck:
+        """Check citations in ``answer`` against the current run's retrieved sources."""
+        cited = find_cited_refs(answer)
+        not_retrieved = tuple(
+            ref for ref in cited if not citations.was_retrieved(ref.source, ref.page)
+        )
+        retrieved_sources = tuple(dict.fromkeys(c.source for c in citations.citations()))
+        for ref in not_retrieved:
+            logger.warning(
+                "citation_not_retrieved source='%s' page=%s",
+                _escape_quoted(safe_log_text(ref.source)),
+                "none" if ref.page is None else ref.page,
+            )
+        if retrieved_sources and not cited:
+            logger.warning("answer_without_citation")
+        return AnswerCheck(
+            cited=cited,
+            not_retrieved=not_retrieved,
+            retrieved_sources=retrieved_sources,
+        )
 
     def _dispatch(self, request: ToolRequest) -> ToolResult:
         """Execute one tool request and convert expected failures into observations."""

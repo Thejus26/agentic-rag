@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from agentic_rag.models import Chunk, SearchHit
-from agentic_rag.retrieval.citations import CitationLog
+from agentic_rag.retrieval.citations import CitationLog, CitedRef, find_cited_refs
 
 
 def _hit(
@@ -111,3 +113,71 @@ def test_cite_source_matches_full_long_source_name() -> None:
 
     with pytest.raises(ValueError, match="citation refused"):
         log.cite_source(long_source[:200])
+
+
+def test_find_cited_refs_extracts_ordered_unique_refs() -> None:
+    answer = (
+        "See [budget-q2.txt, page 3] and [reading-list.md]. "
+        "Repeat [budget-q2.txt, page 3]. Ignore [1] and [TODO]. "
+        "Also check [archive/old notes.txt, page 2] and [notes.pdf]."
+    )
+    assert find_cited_refs(answer) == (
+        CitedRef(source="budget-q2.txt", page=3),
+        CitedRef(source="reading-list.md", page=None),
+        CitedRef(source="archive/old notes.txt", page=2),
+        CitedRef(source="notes.pdf", page=None),
+    )
+
+
+def test_find_cited_refs_no_citations_returns_empty() -> None:
+    assert find_cited_refs("Plain answer with [1], [2], and [TBD] only.") == ()
+
+
+def test_find_cited_refs_nested_bracket_points_at_the_inner_name() -> None:
+    assert find_cited_refs("see [note [budget-q2.txt]") == (
+        CitedRef(source="budget-q2.txt", page=None),
+    )
+    assert find_cited_refs("[a [b.txt]") == (CitedRef(source="b.txt", page=None),)
+
+
+def test_find_cited_refs_hostile_input_is_linear_and_never_raises() -> None:
+    started = time.perf_counter()
+    assert find_cited_refs("[" * 100_000) == ()
+    assert find_cited_refs("[x.tx" * 20_000) == ()
+    assert find_cited_refs("[" + "a" * 100_000) == ()
+    assert find_cited_refs("[a.txt, page " + "9" * 5000 + "]") == ()
+    assert time.perf_counter() - started < 2.0
+
+
+def test_find_cited_refs_accepts_copied_label_and_ignores_extension_case() -> None:
+    assert find_cited_refs("[budget.txt, page 3, chunk 0] [notes.md, chunk 2] [REPORT.PDF]") == (
+        CitedRef(source="budget.txt", page=3),
+        CitedRef(source="notes.md", page=None),
+        CitedRef(source="REPORT.PDF", page=None),
+    )
+
+
+def test_find_cited_refs_tolerates_spaces_inside_brackets() -> None:
+    assert find_cited_refs("[budget.txt , page 3 ]") == (CitedRef(source="budget.txt", page=3),)
+
+
+def test_find_cited_refs_ignores_names_without_a_known_extension_and_newlines() -> None:
+    assert find_cited_refs("[budget] [notes.docx] [a\nb.txt]") == ()
+
+
+def test_was_retrieved_page_given_but_hit_has_no_page() -> None:
+    log = CitationLog()
+    log.record([_hit("c1", "notes.txt", 0.8, page=None)])
+    assert log.was_retrieved("notes.txt")
+    assert not log.was_retrieved("notes.txt", page=1)
+
+
+def test_was_retrieved_checks_source_page_and_empty_log() -> None:
+    log = CitationLog()
+    assert not log.was_retrieved("notes.txt")
+
+    log.record([_hit("c1", "notes.txt", 0.8, page=2)])
+    assert log.was_retrieved("notes.txt")
+    assert log.was_retrieved("notes.txt", page=2)
+    assert not log.was_retrieved("notes.txt", page=99)
+    assert not log.was_retrieved("other.txt")

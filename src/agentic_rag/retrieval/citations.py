@@ -2,11 +2,46 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 from agentic_rag.models import Citation, SearchHit
 
 _REFUSAL_MESSAGE = "citation refused: nothing from that source was retrieved in this run"
+# The name class excludes "[" so a match can never span a nested bracket: this keeps
+# "see [note [a.txt]" pointing at "a.txt" and makes the scan linear on hostile input.
+# Page digits are bounded because int() rejects very long digit strings. A model that copies
+# the passage label verbatim ("a.txt, page 3, chunk 0") is tolerated: the chunk part is dropped.
+_CITED_REF_RE = re.compile(
+    r"\[([^\[\]\r\n]+?\.(?:pdf|txt|md))"
+    r"(?:\s*,\s*page\s+(\d{1,6}))?"
+    r"(?:\s*,\s*chunk\s+\d{1,6})?\s*\]",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class CitedRef:
+    """A source reference extracted from an assistant answer."""
+
+    source: str
+    page: int | None
+
+
+def find_cited_refs(answer: str) -> tuple[CitedRef, ...]:
+    """Return ordered, de-duplicated ``CitedRef`` entries found in ``answer``."""
+    seen: set[CitedRef] = set()
+    refs: list[CitedRef] = []
+    for match in _CITED_REF_RE.finditer(answer):
+        source = match.group(1).strip()
+        page_str = match.group(2)
+        page = int(page_str) if page_str is not None else None
+        ref = CitedRef(source=source, page=page)
+        if ref not in seen:
+            seen.add(ref)
+            refs.append(ref)
+    return tuple(refs)
 
 
 class CitationLog:
@@ -62,6 +97,15 @@ class CitationLog:
             )
             for hit in self._hits.values()
         )
+
+    def was_retrieved(self, source: str, page: int | None = None) -> bool:
+        """Return whether ``source`` (and optional ``page``) was retrieved in this run."""
+        for hit in self._hits.values():
+            if hit.chunk.source != source:
+                continue
+            if page is None or hit.chunk.page == page:
+                return True
+        return False
 
     def reset(self) -> None:
         """Clear all recorded hits."""

@@ -273,6 +273,6 @@ Open decisions from `project-overview.md` that will change this file once settle
 - **Which documents form the corpus**: affects `ingest/loaders.py` (supported file types) and the sample data in `data/corpus/`.
 - **Embedding model and vector store**: **Resolved** on 2026-12-21 (local `fastembed`, `sqlite3` + `numpy` single `.db` index file, `pypdf`; see `docs/retrieval-decisions.md`). Reversing any of them changes `embeddings.py`, `store.py` or `ingest/loaders.py`, `requirements.txt`, and needs an index rebuild.
 - **Chunk size, overlap and default `TOP_K`**: the limits in `config.py` and `ingest/chunker.py`.
-- **How the relevance self-check works** (model judges inside the loop, or a separate grading call): may add a module under `retrieval/` and a line in `SYSTEM_PROMPT`.
+- **How the relevance self-check works**: **Resolved** on 2026-12-22 (in-loop self-check by the main model; no `retrieval/grade.py` module added; prompt requirements recorded in `docs/retrieval-decisions.md`).
 - **Which LLM provider and model**: affects `llm.py`, `.env.example` and `docs/llm-provider.md`.
 - **The basic-vs-agentic comparison question set**: affects `scripts/compare_basic_vs_agentic.py` and `docs/scenarios.md`.
