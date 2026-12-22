@@ -199,3 +199,33 @@ def test_find_cited_refs_reads_model_citation_variants(
     answer: str, source: str, page: int | None
 ) -> None:
     assert find_cited_refs(answer) == (CitedRef(source, page),)
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("[a.md, b.md]", [("a.md", None), ("b.md", None)]),
+        ("[a.md; b.txt]", [("a.md", None), ("b.txt", None)]),
+        ("\u3010a.md, b.md\u3011", [("a.md", None), ("b.md", None)]),
+        ("[a.md, chunk 0, chunk 1, chunk 3, b.md, chunk 0]", [("a.md", None), ("b.md", None)]),
+        ("[a.pdf, page 1, b.pdf, page 2, chunk 0]", [("a.pdf", 1), ("b.pdf", 2)]),
+        ("[a.md, chunk 0, chunk 1]", [("a.md", None)]),
+        # A comma that does not follow a known extension is part of the file name.
+        ("[notes, final.pdf, page 2]", [("notes, final.pdf", 2)]),
+        ("[notes, final.pdf, b.md]", [("notes, final.pdf", None), ("b.md", None)]),
+        # An unreadable outer bracket must not hide the citation inside it.
+        ("[see \u3010a.txt\u3011]", [("a.txt", None)]),
+    ],
+)
+def test_find_cited_refs_reads_several_sources_in_one_bracket(
+    answer: str, expected: list[tuple[str, int | None]]
+) -> None:
+    assert find_cited_refs(answer) == tuple(CitedRef(source, page) for source, page in expected)
+
+
+def test_find_cited_refs_hostile_multi_source_input_is_fast() -> None:
+    started = time.perf_counter()
+    assert len(find_cited_refs("[" + "a.md, " * 20_000 + "b.md]")) == 2
+    assert find_cited_refs("[a.md" + ", chunk 1" * 20_000) == ()
+    assert find_cited_refs("[a.md" + " " * 100_000 + "x]") == ()
+    assert time.perf_counter() - started < 2.0

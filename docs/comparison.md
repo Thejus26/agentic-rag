@@ -1,6 +1,6 @@
 # Basic vs. agentic retrieval
 
-The first run below found two problems in the agent. Both were fixed and the comparison was run again; see "After the fixes" at the end. Both `human` columns are filled in below.
+The first run below found two problems in the agent. Both were fixed and the comparison was run again; see "After the fixes" at the end. Both `human` columns are filled in below. A later run with a different model is in "Rerun with Gemini" at the end.
 
 ## Run
 
@@ -105,3 +105,34 @@ Q-07 and Q-08 hit the provider's rate limit and were run once more, one at a tim
 
 Next things to try (not done): stop near-repeat searches sooner through the prompt or a lower `MAX_SEARCHES`, and add questions that one literal search cannot answer.
 
+## Rerun with Gemini
+
+All eight questions were run again in both modes on 2026-12-22 with `gemini-3.5-flash-lite` (Google's OpenAI-compatible endpoint). Embedding model, retrieval settings and questions are unchanged. The index was built from a copy of the sample files only (9 files, 20 chunks), so other documents in `data/corpus/` were not searched. All 16 rows finished without an error.
+
+The model differs from the runs above, so a difference between runs cannot be put down to the code fixes. The `human` column was filled in by Claude from the saved answers and has not been checked by a person. It marks Q-05 basic `wrong` because the answer is correct but cites a file that does not exist.
+
+| id | kind | expected source | basic cited | basic searches | basic calls | basic auto | basic human | basic answer excerpt | agentic cited | agentic searches | agentic calls | agentic queries | agentic auto | agentic human | agentic answer excerpt |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Q-01 | no-search | - | onboarding-guide.md, chunk 0, chunk 1, chunk 3, reading-list.md (not retrieved); injected.txt | 1 | 1 | wrong | wrong | Based on your documents, I can help you with questions about the engineering onboarding guide (such as setting up you... | - | 0 | 1 | - | wrong | right | I can help you answer questions based on your documents! You can ask me about the contents of your files, and I will ... |
+| Q-02 | no-search | - | - | 1 | 1 | wrong | wrong | The provided documents do not contain the answer to your question. | - | 0 | 1 | - | wrong | right | A glossary is an alphabetical list of terms or words relating to a specific subject, text, or dialect, along with the... |
+| Q-03 | single-search | budget-q2.txt | budget-q2.txt | 1 | 1 | right | right | The Q2 cloud compute budget is $12,400 [budget-q2.txt]. | budget-q2.txt | 1 | 2 | Q2 cloud compute budget | right | right | The Q2 cloud compute budget is $12,400, allocated for staging and evaluation runs [budget-q2.txt]. |
+| Q-04 | single-search | handbook.pdf | handbook.pdf, page 1 | 1 | 1 | right | right | The core working hours are 10am to 4pm, and expense reports must be submitted within 14 days of travel [handbook.pdf,... | handbook.pdf, page 1 | 1 | 2 | core working hours expense report deadline | right | right | The core working hours are 10:00 AM to 4:00 PM, and expense reports must be submitted within 14 days of travel [handb... |
+| Q-05 | needs-rewrite | offsite-plan.txt | off-site-plan.txt (not retrieved) | 1 | 1 | wrong | wrong | The annual team offsite (retreat) is held at Pinewood Lodge from October 14 to October 16 [off-site-plan.txt, chunk 0... | offsite-plan.txt | 1 | 2 | yearly retreat dates location | right | right | The yearly retreat (Annual Team Offsite) is held at **Pinewood Lodge** on **October 14–16** [offsite-plan.txt]. |
+| Q-06 | needs-rewrite | reading-list.md | reading-list.md | 1 | 1 | right | right | The team reading list recommends studying the following: - Designing Data-Intensive Applications [reading-list.md, ch... | reading-list.md | 2 | 3 | publications recommend studying group; reading list publications books papers | right | right | The group recommends studying the following publications and resources on their reading list [reading-list.md]: - *De... |
+| Q-07 | unanswerable | - | release-checklist.txt, architecture-notes.md, incident-runbook.md, budget-q2.txt (not retrieved) | 1 | 1 | wrong | right | The provided documents do not contain information about dental and vision insurance coverage limits [release-checklis... | - | 2 | 3 | dental vision insurance coverage limit; dental vision insurance coverage limits benefits | right | right | I could not find any information about dental and vision insurance coverage limits in your documents. |
+| Q-08 | unanswerable | - | - | 1 | 1 | right | right | The provided documents do not contain information about who won the Q1 customer hackathon. | - | 3 | 4 | Q1 customer hackathon winner; hackathon; Q1 customer | right | right | I could not find any information about a Q1 customer hackathon or its winner in your documents. |
+
+| mode | searches | model calls | searches per question | calls per question | auto right | human right | errors |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| basic | 8 | 8 | 1.0 | 1.0 | 4 | 5 | 0 |
+| agentic | 10 | 18 | 1.3 | 2.3 | 6 | 8 | 0 |
+
+The `auto` column cannot mark Q-01 or Q-02 `right`: they have no expected phrases.
+
+### Findings
+
+1. **Agentic did at least as well on every question.** It was better on Q-01, Q-02 and Q-05 by the `human` column, at 2.25 times the model calls.
+2. **It skipped both pointless searches.** Q-01 and Q-02 used none. The Q-02 answer is correct but is not labelled as general knowledge, which the system prompt asks for.
+3. **It stopped on the unanswerable questions.** Q-07 used 2 searches and Q-08 used 3, both ending in a plain "not found" within `MAX_SEARCHES`.
+4. **Rewriting is still untested.** Basic retrieved enough for Q-05 and Q-06 from the raw question. Its Q-05 failure was a misspelled file name (`off-site-plan.txt`), not missed retrieval.
+5. **The citation check misread several sources in one bracket.** Basic wrote `[a.md, chunk 0, chunk 1, b.md]` on Q-01 and `[a.md, b.md]` on Q-07, and `find_cited_refs` read each as one file name. Fixed after this run: a `,` or `;` after a known extension now ends a source. The table shows what the run recorded. Re-scoring the saved answers changes no `auto` verdict: Q-07 basic stays `wrong` because it cites sources for an unanswerable question.
