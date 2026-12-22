@@ -268,8 +268,8 @@ def test_unknown_tool_becomes_observation(tmp_path: Path) -> None:
             "Error: invalid arguments for 'search_documents': 'query' is a required property",
         ),
         (
-            {"query": "pto", "top_k": 999},
-            "Error: invalid arguments for 'search_documents': 'top_k' violates 'maximum'",
+            {"query": "pto", "top_k": 0},
+            "Error: invalid arguments for 'search_documents': 'top_k' violates 'minimum'",
         ),
     ],
 )

@@ -509,7 +509,8 @@ def test_schema_is_valid_and_reflects_top_k(corpus: Corpus, top_k: int) -> None:
     Draft202012Validator.check_schema(params)
     assert params["type"] == "object"
     assert params["additionalProperties"] is False
-    assert params["properties"]["top_k"]["maximum"] == top_k
+    assert "maximum" not in params["properties"]["top_k"]
+    assert str(top_k) in params["properties"]["top_k"]["description"]
     # The tool's whole argument surface is locked: a `path` or `reindex` property would be a new
     # capability even though the tool name stays `search_documents`.
     assert set(params["properties"]) == {"query", "top_k"}

@@ -100,7 +100,11 @@ def build_search_documents_tool(
                 "top_k": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": settings.top_k,
+                    # No "maximum": some providers validate tool calls against this schema and
+                    # reject the whole request, so the model never gets an observation. The
+                    # handler clamps to settings.top_k instead.
+                    "description": f"Passages to return; values above {settings.top_k} are "
+                    f"reduced to {settings.top_k}.",
                 },
             },
             "required": ["query"],

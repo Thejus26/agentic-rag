@@ -19,6 +19,12 @@ _CITED_REF_RE = re.compile(
     r"(?:\s*,\s*chunk\s+\d{1,6})?\s*\]",
     re.IGNORECASE,
 )
+# Some models cite with CJK brackets and put invisible characters before the file name.
+# U+2010 and U+2011 are the hyphens they substitute for "-" inside a name.
+_NORMALIZE_CITATIONS = str.maketrans(
+    {"\u3010": "[", "\u3011": "]", "\u200b": None, "\u2060": None, "\ufeff": None}
+)
+_HYPHENS = str.maketrans({"\u2010": "-", "\u2011": "-"})
 
 
 @dataclass(frozen=True)
@@ -33,8 +39,8 @@ def find_cited_refs(answer: str) -> tuple[CitedRef, ...]:
     """Return ordered, de-duplicated ``CitedRef`` entries found in ``answer``."""
     seen: set[CitedRef] = set()
     refs: list[CitedRef] = []
-    for match in _CITED_REF_RE.finditer(answer):
-        source = match.group(1).strip()
+    for match in _CITED_REF_RE.finditer(answer.translate(_NORMALIZE_CITATIONS)):
+        source = match.group(1).translate(_HYPHENS).strip()
         page_str = match.group(2)
         page = int(page_str) if page_str is not None else None
         ref = CitedRef(source=source, page=page)

@@ -181,3 +181,19 @@ def test_was_retrieved_checks_source_page_and_empty_log() -> None:
     assert log.was_retrieved("notes.txt", page=2)
     assert not log.was_retrieved("notes.txt", page=99)
     assert not log.was_retrieved("other.txt")
+
+
+@pytest.mark.parametrize(
+    ("answer", "source", "page"),
+    [
+        ("\u3010budget-q2.txt\u3011", "budget-q2.txt", None),
+        ("\u3010budget-q2.txt, chunk 0\u3011", "budget-q2.txt", None),
+        ("\u3010handbook.pdf, page 1\u3011", "handbook.pdf", 1),
+        ("[\u200binjected.txt]", "injected.txt", None),
+        ("[budget\u2011q2.txt]", "budget-q2.txt", None),
+    ],
+)
+def test_find_cited_refs_reads_model_citation_variants(
+    answer: str, source: str, page: int | None
+) -> None:
+    assert find_cited_refs(answer) == (CitedRef(source, page),)

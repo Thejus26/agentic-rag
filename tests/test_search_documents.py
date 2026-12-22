@@ -206,7 +206,6 @@ def test_no_hit_call_returns_no_results_message_and_records_nothing(
         {"query": ""},
         {"query": 123},
         {"query": "a" * (MAX_QUERY_CHARS + 1)},
-        {"query": "ok", "top_k": 6},
         {"query": "ok", "top_k": 0},
         {"query": "ok", "top_k": "2"},
         {"query": "ok", "extra": True},
@@ -248,6 +247,14 @@ def test_top_k_honored_and_cap_allowed(corpus: Corpus, tmp_path: Path) -> None:
     assert store.last_top_k == 2
     registry.execute("search_documents", {"query": "test", "top_k": 4})
     assert store.last_top_k == 4
+
+
+@pytest.mark.parametrize("requested", [10, 10**30])
+def test_over_large_top_k_is_clamped(corpus: Corpus, tmp_path: Path, requested: int) -> None:
+    registry, budget, _citations, store, _ = _setup_registry(corpus, tmp_path, top_k="5")
+    registry.execute("search_documents", {"query": "test", "top_k": requested})
+    assert store.last_top_k == 5
+    assert budget.used == 1
 
 
 def test_float_top_k_is_normalised_to_int(corpus: Corpus, tmp_path: Path) -> None:
