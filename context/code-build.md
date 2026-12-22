@@ -84,7 +84,7 @@ Offline tests need no key, no `CORPUS_DIR` and no `INDEX_DIR`: they build their 
 
 Never call the global `python`, `pip`, `pytest`, `ruff`, or `mypy`. The hook denies it.
 
-Planned CLI exit codes (match project 03): `0` ok, `1` LLM error, `2` usage error, `3` config error, `4` max steps reached, `130` interrupted (`Ctrl+C`). Add a code for "index missing or built with a different embedder" when that case is implemented.
+Planned CLI exit codes (match project 03): `0` ok, `1` LLM error, `2` usage error, `3` config error, `4` max steps reached, `5` index missing or incompatible, `6` embedding error, `130` interrupted (`Ctrl+C`).
 
 ---
 
