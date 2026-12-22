@@ -3,44 +3,29 @@
 from __future__ import annotations
 
 import argparse
-import json
-import logging
 import math
-import re
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Any
+from pathlib import Path
 
 from agentic_rag.config import Settings, load_settings
 from agentic_rag.embeddings import EmbeddingClient, build_embedding_client
 from agentic_rag.errors import ConfigError, EmbeddingError, RetrievalIndexError
+from agentic_rag.evaluation import (
+    DEFAULT_QUESTIONS_PATH,
+    KINDS_WITH_SOURCE,
+    Question,
+    QuestionFileError,
+    configure_logging,
+    load_questions,
+    make_streams_safe,
+)
 from agentic_rag.logtext import safe_log_text
 from agentic_rag.retrieval.search import search
 from agentic_rag.store import IndexMetadata, ReadableStore, open_store
 
-PROJECT_LOGGER = "agentic_rag"
-QUIET_LIBRARIES = ("pypdf",)
-FOREIGN_LOG_CHARS = 300
-UNPRINTABLE_LOG_MESSAGE = "<unprintable log message>"
-
-DEFAULT_QUESTIONS_PATH = Path("docs") / "question-set.json"
-VALID_KINDS = frozenset({"no-search", "single-search", "needs-rewrite", "unanswerable"})
-KINDS_WITH_SOURCE = ("single-search", "needs-rewrite")
-# Ids are printed on result lines, so no spaces or control characters can forge one.
-QUESTION_ID_PATTERN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 NAME_CHARS = 200
-
-
-@dataclass(frozen=True)
-class Question:
-    """Single evaluation question loaded from the question-set JSON."""
-
-    question_id: str
-    question: str
-    kind: str
-    expected_source: str | None
 
 
 @dataclass(frozen=True)
@@ -54,60 +39,6 @@ class RetrievalResult:
     rank: int | None
     top_score: float | None
     kept: int
-
-
-class _QuestionFileError(ValueError):
-    """Raised when the question-set JSON cannot be read or fails validation."""
-
-
-class _SanitizeForeignRecords(logging.Filter):
-    """Make records from other libraries single-line and traceback-free."""
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        if record.name != PROJECT_LOGGER and not record.name.startswith(f"{PROJECT_LOGGER}."):
-            try:
-                message = safe_log_text(record.getMessage(), FOREIGN_LOG_CHARS)
-            except Exception:
-                message = UNPRINTABLE_LOG_MESSAGE
-            record.msg = message
-            record.args = None
-            record.exc_info = None
-            record.exc_text = None
-            record.stack_info = None
-        return True
-
-
-def _make_streams_safe() -> None:
-    """Never let an unencodable character fail a run that already succeeded."""
-    for stream in (sys.stdout, sys.stderr):
-        reconfigure = getattr(stream, "reconfigure", None)
-        if reconfigure is None:
-            continue
-        try:
-            reconfigure(errors="backslashreplace")
-        except (OSError, ValueError):
-            continue
-
-
-def _configure_logging(verbosity: int) -> None:
-    if verbosity >= 2:
-        level = logging.DEBUG
-    elif verbosity == 1:
-        level = logging.INFO
-    else:
-        # The store logs a WARNING before refusing an index; the one-line error already says it.
-        level = logging.ERROR
-    logging.basicConfig(
-        level=logging.WARNING,
-        stream=sys.stderr,
-        format="%(levelname)s %(name)s: %(message)s",
-        force=True,
-    )
-    for handler in logging.getLogger().handlers:
-        handler.addFilter(_SanitizeForeignRecords())
-    logging.getLogger(PROJECT_LOGGER).setLevel(level)
-    for name in QUIET_LIBRARIES:
-        logging.getLogger(name).setLevel(logging.ERROR)
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -140,78 +71,6 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="Increase log verbosity (-v for INFO, -vv for DEBUG).",
     )
     return parser.parse_args(list(argv) if argv is not None else None)
-
-
-def _is_corpus_relative(source: str) -> bool:
-    """Return True for a printable relative path that cannot leave the corpus."""
-    windows = PureWindowsPath(source)
-    return (
-        source.isprintable()
-        and not windows.anchor
-        and not PurePosixPath(source).is_absolute()
-        and ".." not in windows.parts
-    )
-
-
-def _load_questions(path: Path) -> tuple[str, list[Question]]:
-    """Read and validate the question-set JSON, returning ``(status, questions)``."""
-    try:
-        # utf-8-sig: Windows PowerShell 5.1 writes a byte order mark with -Encoding utf8.
-        raw = path.read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeDecodeError) as exc:
-        raise _QuestionFileError("question file could not be read") from exc
-    try:
-        data: Any = json.loads(raw)
-    except (ValueError, RecursionError) as exc:
-        raise _QuestionFileError("question file is not valid JSON") from exc
-
-    if not isinstance(data, dict):
-        raise _QuestionFileError("question file must contain a JSON object")
-
-    status = data.get("status")
-    if not isinstance(status, str) or status not in {"draft", "reviewed"}:
-        raise _QuestionFileError("question file status must be 'draft' or 'reviewed'")
-
-    raw_questions = data.get("questions")
-    if not isinstance(raw_questions, list) or not raw_questions:
-        raise _QuestionFileError("question file must contain a non-empty 'questions' list")
-
-    questions: list[Question] = []
-    seen_ids: set[str] = set()
-    for item in raw_questions:
-        if not isinstance(item, dict):
-            raise _QuestionFileError("each question entry must be a JSON object")
-        qid = item.get("id")
-        text = item.get("question")
-        kind = item.get("kind")
-        expected = item.get("expected_source")
-        if not isinstance(qid, str) or not QUESTION_ID_PATTERN.fullmatch(qid):
-            raise _QuestionFileError(
-                "each question needs an 'id' of letters, digits, '_', '.', '-'"
-            )
-        if qid in seen_ids:
-            raise _QuestionFileError(f"duplicate question id: {qid}")
-        seen_ids.add(qid)
-        if not isinstance(text, str) or not text.strip():
-            raise _QuestionFileError(f"{qid}: 'question' must be a non-empty string")
-        if not isinstance(kind, str) or kind not in VALID_KINDS:
-            raise _QuestionFileError(f"{qid}: invalid kind")
-        if kind in KINDS_WITH_SOURCE:
-            if not isinstance(expected, str) or not expected.strip():
-                raise _QuestionFileError(f"{qid}: expected_source is required for kind {kind}")
-            if not _is_corpus_relative(expected):
-                raise _QuestionFileError(f"{qid}: expected_source must be a corpus-relative name")
-        elif expected is not None:
-            raise _QuestionFileError(f"{qid}: expected_source must be null for kind {kind}")
-        questions.append(
-            Question(
-                question_id=qid,
-                question=text,
-                kind=kind,
-                expected_source=expected,
-            )
-        )
-    return status, questions
 
 
 def evaluate_retrieval(
@@ -340,9 +199,9 @@ def main(
     embedder_factory: Callable[[Settings], EmbeddingClient] = build_embedding_client,
 ) -> int:
     """Run retrieval-only evaluation and return an exit code."""
-    _make_streams_safe()
+    make_streams_safe()
     args = _parse_args(argv)
-    _configure_logging(args.verbose)
+    configure_logging(args.verbose)
 
     # Checked first, so a bad option is reported before any file or model is loaded.
     if args.top_k is not None and args.top_k < 1:
@@ -353,7 +212,7 @@ def main(
         return 2
 
     try:
-        status, questions = _load_questions(args.questions)
+        status, questions = load_questions(args.questions)
         if status == "draft":
             print("warning: question set status is 'draft'", file=sys.stderr)
 
@@ -375,7 +234,7 @@ def main(
     except KeyboardInterrupt:
         print("error: interrupted", file=sys.stderr)
         return 130
-    except _QuestionFileError as exc:
+    except QuestionFileError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     except ConfigError as exc:
