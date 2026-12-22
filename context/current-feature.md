@@ -1,16 +1,54 @@
-# Current Feature
+# Current Feature: tune-retrieval-defaults
+
+Spec: `context/specs/25-tune-retrieval-defaults.md` (roadmap 6.1, branch `feature/tune-retrieval-defaults`, 6.5 h)
 
 ## Status
 
-Not Started
+In Progress
 
 ## Goals
 
-<!-- Define measurable goals and deliverables for the next feature -->
+**M1: retrieval-only script (6.1.1)**
+- `scripts/eval_retrieval.py`: `evaluate_retrieval` (pure, no printing) plus `main`. Options `--questions PATH` (default `docs/question-set.json`), `--top-k N` (default `settings.top_k`), `--min-score X`, `-v`. No LLM call, writes nothing.
+- One line per question: id, kind, expected source or `none`, `HIT`/`MISS`, 1-based rank or `-`, top score. Example: `Q-03 needs-rewrite expected=offsite-plan.txt MISS rank=- top=0.34`. `no-search` is listed as `skipped`; `unanswerable` prints `n/a`, top score and hits kept.
+- Summary: hits/total per kind with an expected source, overall hit rate, mean rank of hits, lowest top score among answerable hits, highest top score among unanswerable.
+- `status: draft` prints a warning to stderr.
+- `tests/test_eval_retrieval.py`: hit and miss, rank, `no-search` skip, unanswerable with and without threshold, draft warning, invalid question file, mismatched index, summary numbers, no path or passage text in output, `assert_unchanged` on corpus and index.
+
+**M2: experiment (6.1.2)**
+- Two or three combinations of `CHUNK_SIZE`, `CHUNK_OVERLAP`, `TOP_K`; first is the baseline 1000/200/5, others change one factor. Each has its own `INDEX_DIR` (`data/index-eval-N`); run `scripts/ingest.py` then `scripts/eval_retrieval.py`. Do not overwrite the main index before the decision.
+- `docs/retrieval-decisions.md` gains `Measured results`: exact PowerShell commands, date, model name, question set `reviewed_on`; per combination the settings, chunk count, hit rate overall and per kind, mean rank, score ranges, and the size check `TOP_K * (MAX_CHUNK_CHARS + PASSAGE_OVERHEAD_CHARS) <= MAX_OBSERVATION_CHARS`; limits; decision rule; decision; `Revisit when`.
+- Report the real embedder's result at both top-1 and the default `TOP_K` (fairness rule 8 in `docs/question-set.json`; not in spec 25).
+
+**M3: decide (6.1.3)**
+- Rule, written before reading results: best overall hit rate; tie: fewer characters per observation, then smaller `TOP_K`; reject a combination that loses `needs-rewrite` hits against the baseline.
+- Assumed outcome: no relevance threshold; baseline stays if nothing clearly beats it.
+- Fix values in `config.py`, `.env.example`, `project-overview.md`, `code-build.md` (marked measured, with date). Keep `CHUNK_SIZE <= MAX_CHUNK_CHARS`.
+- Rebuild the main index and rerun the script to confirm the hit rate.
+- Close the open questions (overview chunking/`TOP_K`, roadmap 3 and 12).
+- If a threshold is adopted instead: `Settings.min_score`, `MIN_SCORE`, search tool passes it; update specs 02, 12, 13 and tests.
+- Offline suite and the four gates pass, including the observation-size test and `DEFAULT_MAX_SEARCHES < DEFAULT_MAX_ITERATIONS`.
 
 ## Notes
 
-<!-- Design constraints, module boundaries, API behavior, or tool-schema requirements -->
+**Key signatures**
+- `search(query, embedder, store, *, top_k: int, min_score: float | None = None) -> list[SearchHit]` (`retrieval/search.py`); `ValueError` on blank query, `top_k < 1`, NaN `min_score`. Hit source is `hit.chunk.source`, score `hit.score`.
+- `open_store(index_dir: Path, expected: IndexMetadata) -> ReadableStore` (`store.py`). Build `expected` as `cli.py` does: `embedding_model`, `dimension` from the embedder; `chunk_size`, `chunk_overlap` from settings.
+- `load_settings(env: Mapping[str, str] | None = None) -> Settings`; process environment wins over `.env`.
+- `build_embedding_client(settings, *, cache_dir: Path | None = None) -> EmbeddingClient`.
+- To add: `evaluate_retrieval(questions: Sequence[Question], embedder, store: ReadableStore, *, top_k: int, min_score: float | None = None) -> list[RetrievalResult]`; `main(argv=None, *, settings_factory=load_settings, embedder_factory=build_embedding_client) -> int`.
+- `Question` and `RetrievalResult` (`question_id`, `kind`, `expected_source`, `hit`, `rank`, `top_score`, `kept`) do not exist yet; define them in the script.
+- Tests: `make_settings(corpus_root, index_dir, **overrides)` and `build_index(corpus_root, embedder, chunk_size, overlap)` (in memory) in `tests/helpers.py`; `FakeEmbedder` in `tests/fakes.py`; `corpus` fixture in `tests/conftest.py`. `main` opens an on-disk store, so CLI tests need a persisted index in `tmp_path`.
+- `scripts/ingest.py` has helpers for safe streams and foreign-log sanitizing to mirror.
+
+**Exit codes:** 0 success (misses included), 1 `EmbeddingError`/`RetrievalIndexError`, 2 unreadable or invalid question file, 3 `ConfigError`, 130 interrupt. One-line errors. Output holds only ids, corpus-relative names and numbers: no absolute paths, keys or passage text.
+
+**Boundaries:** script lives in `scripts/` (printing allowed); no change to embedder, store, extractor, prompt, `MAX_ITERATIONS` or `MAX_SEARCHES`; sample corpus only. Embedder is local `fastembed` `BAAI/bge-small-en-v1.5` (no key; chunks over 512 tokens are truncated).
+
+**Found at load time**
+- The sample corpus is too small to discriminate: five readable files, none over 693 bytes, so likely one chunk each. `TOP_K=5` would return every chunk (100% hit rate), and chunk sizes of about 700 or more give identical indexes. Decide before M2 whether to enlarge the corpus (affects the reviewed question set and test fixture) or accept a weak result.
+- `.env` has no `EMBEDDING_MODEL`, `CORPUS_DIR` or `INDEX_DIR`, which `load_settings` requires. Set them in `.env` or in the experiment commands.
+- No `data/index` yet; no graphify graph.
 
 ## History
 

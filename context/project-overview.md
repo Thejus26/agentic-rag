@@ -61,7 +61,7 @@ Retrieval stack decided on 2026-12-21 (reasons, risks and "revisit when" lines i
 ## Open questions
 - Which documents form the corpus?
 - **Resolved**: Embedding model and vector store choice? Local `fastembed` + `BAAI/bge-small-en-v1.5`, `sqlite3` + `numpy`, `pypdf`. See `docs/retrieval-decisions.md`.
-- **Provisional**: Chunk size and overlap, and the default `TOP_K`? Starting values are `CHUNK_SIZE=1000`, `CHUNK_OVERLAP=200`, `TOP_K=5` (see `docs/retrieval-decisions.md`); spec 25 fixes them by measurement.
+- **Resolved (2026-12-22)**: Chunk size and overlap, and the default `TOP_K`? Measured: `CHUNK_SIZE=1000`, `CHUNK_OVERLAP=200`, `TOP_K=5`, no relevance threshold (see `docs/retrieval-decisions.md`).
 - **Resolved**: How should the relevance self-check work? The main model judges inside the loop (no extra grading call). See `docs/retrieval-decisions.md` (`## Relevance check`).
 - Which LLM provider and model for the agent loop?
 - Which test questions and expected answers make the basic-vs-agentic comparison fair?

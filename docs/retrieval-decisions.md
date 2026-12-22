@@ -143,9 +143,9 @@ Selected on **2026-12-21**. The user accepted the recommended option for each of
   - *PDF extractor:* swapping `pypdf` for `pymupdf` or `pdfplumber` changes only `ingest/loaders.py` and `requirements.txt`, and the exception types it catches. Text can differ per page, so the index should be rebuilt to keep chunks consistent. Note for spec 06: whether `pypdf` can give the page count of an encrypted file before it is decrypted is unverified, so the loader checks `reader.is_encrypted` first and skips the file.
 - **Tests:** All unit/integration tests continue to use `FakeEmbedder` and `tmp_path` throwaway corpora; no real model download or API call in `pytest -q`.
 
-## Provisional retrieval defaults
+## Retrieval defaults
 
-**All values here are provisional.** They were accepted by the user on **2026-12-21** and match the defaults in `src/agentic_rag/config.py` (spec 02), except `DEFAULT_MAX_CHUNK_CHARS`, which was lowered from `2000` to `1000` in spec 12 (retrieval core) so that a full set of formatted results fits in `MAX_OBSERVATION_CHARS`. Spec 25 replaces them by measurement and records the results under `Measured results`. They are also listed, commented out, in `.env.example`.
+`CHUNK_SIZE`, `CHUNK_OVERLAP` and `TOP_K` were **measured on 2026-12-22** and kept (see `Measured results`); the other values are still provisional. All were first accepted by the user on **2026-12-21** and match the defaults in `src/agentic_rag/config.py` (spec 02), except `DEFAULT_MAX_CHUNK_CHARS`, which was lowered from `2000` to `1000` in spec 12 (retrieval core) so that a full set of formatted results fits in `MAX_OBSERVATION_CHARS`. They are also listed, commented out, in `.env.example`.
 
 | Setting | Value | Notes |
 |---|---|---|
@@ -190,3 +190,77 @@ The system prompt written in spec 21 must satisfy these requirements:
 7. Cite retrieved sources as `[source, page N]` (when a page is present) or `[source]` (dropping any chunk index from `reference_label`).
 
 *Revisit when:* transcripts show the main model regularly accepts weak results or fails to rewrite and retry after off-topic searches.
+
+---
+
+## Measured results
+
+Date: **2026-12-22**  
+Embedding model: `BAAI/bge-small-en-v1.5` (local `fastembed`)  
+Question set: `docs/question-set.json` (`status: reviewed`, `reviewed_on: 2026-12-22`)  
+Corpus: `data/corpus/` (9 readable files + 2 skipped: `corrupt.pdf`, `empty.txt`), enlarged with `architecture-notes.md`, `incident-runbook.md`, `onboarding-guide.md`, and `release-checklist.txt` (~11.7 KB added).
+
+The added corpus files are local only (`data/` is git-ignored), so another checkout cannot reproduce these numbers without them. None of them supports an unanswerable question (the only term match is "dental" inside "accidentally").
+
+### Commands run
+
+```powershell
+# Combo 1 (baseline: 1000/200/5)
+$env:EMBEDDING_MODEL="BAAI/bge-small-en-v1.5"; $env:CORPUS_DIR="data/corpus"; $env:INDEX_DIR="data/index-eval-1"; $env:CHUNK_SIZE="1000"; $env:CHUNK_OVERLAP="200"; $env:TOP_K="5"
+.\.venv\Scripts\python.exe scripts\ingest.py
+.\.venv\Scripts\python.exe scripts\eval_retrieval.py --top-k 5
+.\.venv\Scripts\python.exe scripts\eval_retrieval.py --top-k 1
+
+# Combo 2 (smaller chunks: 500/100/5)
+$env:EMBEDDING_MODEL="BAAI/bge-small-en-v1.5"; $env:CORPUS_DIR="data/corpus"; $env:INDEX_DIR="data/index-eval-2"; $env:CHUNK_SIZE="500"; $env:CHUNK_OVERLAP="100"; $env:TOP_K="5"
+.\.venv\Scripts\python.exe scripts\ingest.py
+.\.venv\Scripts\python.exe scripts\eval_retrieval.py --top-k 5
+.\.venv\Scripts\python.exe scripts\eval_retrieval.py --top-k 1
+
+# Combo 3 (smaller TOP_K: 1000/200/3)
+$env:EMBEDDING_MODEL="BAAI/bge-small-en-v1.5"; $env:CORPUS_DIR="data/corpus"; $env:INDEX_DIR="data/index-eval-3"; $env:CHUNK_SIZE="1000"; $env:CHUNK_OVERLAP="200"; $env:TOP_K="3"
+.\.venv\Scripts\python.exe scripts\ingest.py
+.\.venv\Scripts\python.exe scripts\eval_retrieval.py --top-k 3
+.\.venv\Scripts\python.exe scripts\eval_retrieval.py --top-k 1
+
+# Clear the overrides, then rebuild and confirm the main index (INDEX_DIR=data/index)
+Remove-Item Env:INDEX_DIR, Env:CHUNK_SIZE, Env:CHUNK_OVERLAP, Env:TOP_K
+$env:INDEX_DIR="data/index"
+.\.venv\Scripts\python.exe scripts\ingest.py
+.\.venv\Scripts\python.exe scripts\eval_retrieval.py
+```
+
+### Results table
+
+| Combo | `CHUNK_SIZE` / `CHUNK_OVERLAP` / `TOP_K` | Chunks | Overall (`TOP_K`) | Overall (`top-1`) | `single-search` | `needs-rewrite` | Mean rank | Lowest hit top | Highest unanswerable top | Observation budget check |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 1 (baseline) | 1000 / 200 / 5 | 20 | 4/4 (100.0%) | 4/4 (100.0%) | 2/2 | 2/2 | 1.00 | 0.596 | 0.572 | `5 * (1000 + 300) = 6500 <= 8000` (pass) |
+| 2 (smaller chunk) | 500 / 100 / 5 | 36 | 4/4 (100.0%) | 4/4 (100.0%) | 2/2 | 2/2 | 1.00 | 0.596 | 0.578 | `5 * (1000 + 300) = 6500 <= 8000` (pass) |
+| 3 (smaller `TOP_K`) | 1000 / 200 / 3 | 20 | 4/4 (100.0%) | 4/4 (100.0%) | 2/2 | 2/2 | 1.00 | 0.596 | 0.572 | `3 * (1000 + 300) = 3900 <= 8000` (pass) |
+
+The budget check uses `MAX_CHUNK_CHARS` (1000 in every run) and excludes the short intro line.
+
+Main index, rebuilt with 1000 / 200 / 5 on 2026-12-22: 9 files, 20 chunks, 4/4 (100.0%), the same as combo 1.
+
+### Limits
+
+- Only 4 answerable questions (`2 single-search`, `2 needs-rewrite`) and 2 unanswerable questions were evaluated; the real dense embedder ranked every answerable source at rank 1 even without query rewriting (`needs-rewrite` is a lexical proxy verified offline with `FakeEmbedder`).
+- The gap between the lowest answerable hit top score (`0.60`) and highest unanswerable top score (`0.57`–`0.58`) is only `0.02`–`0.03`, too narrow for a fixed similarity threshold. The two groups did not overlap in this sample.
+- One small corpus and one embedder. A difference of one question would be noise.
+- Spec 26 reuses these questions for the comparison, so its absolute rates will be optimistic.
+- Combo 2 changes two factors (size and overlap), so it does not isolate chunk size.
+
+### Decision rule (written before reading results)
+
+Best overall hit rate; tie-break by fewer characters per observation, then smaller `TOP_K`; reject any combination that loses `needs-rewrite` hits against the baseline. Assumed outcome: no relevance threshold; baseline stays if nothing clearly beats it.
+
+### Decision
+
+Keep the baseline **`CHUNK_SIZE=1000`**, **`CHUNK_OVERLAP=200`**, **`TOP_K=5`**, with **no relevance threshold** (`min_score=None`).
+
+- All three combinations tie: 4/4 at rank 1, also at top-1.
+- The tie-break would favour a smaller one (combo 2 by chunk text per search, 2500 characters; combo 3 by the budget formula, 3900). It is **not applied**: a tie does not beat the baseline clearly, so the baseline stays. This reading was settled after the results were seen.
+- Four easy questions are too little evidence to shrink chunks or `TOP_K`. This is a judgement, not a measured result; multi-chunk recall was not tested.
+- No threshold: the model judges relevance inside the loop, and the measured score gap is too narrow to set one safely.
+
+*Revisit when:* a larger question set (or real user queries) produces misses at `TOP_K=5` or shows a wider score gap between answerable and unanswerable queries.

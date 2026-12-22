@@ -296,7 +296,7 @@ Ordering rules: foundation before anything that imports it; the retrieval stack 
 
 1. **Which documents form the corpus?** Not decided. Decided in subtask 2.1.3 with the user. Development uses throwaway sample documents; real or private documents are indexed only with the user's explicit say-so.
 2. **Embedding model and vector store?** Not decided. Researched in 2.1.1 and 2.1.2 and chosen by the user in 2.1.4 (local versus hosted, persistence, cost, privacy).
-3. **Chunk size and overlap, and the default `TOP_K`?** Not decided. Provisional starting values are set in 2.1.4 and fixed by measurement in 6.1.
+3. **Chunk size and overlap, and the default `TOP_K`?** Resolved 2026-12-22: 1000 / 200 / 5, by measurement (`docs/retrieval-decisions.md`).
 4. **How should the relevance self-check work?** Not decided. Decided in 4.6.1; the plan assumes the main model judges inside the loop (inferred), with a separate grading call as the alternative.
 5. **Which LLM provider and model for the agent loop?** Not decided. Decided in 4.1.1 and recorded in `docs/llm-provider.md`.
 6. **Which test questions and expected answers make the basic-vs-agentic comparison fair?** Not decided. Drafted in 5.4.2 and reviewed by the user; used by 6.1 and 6.2.
@@ -305,7 +305,7 @@ Ordering rules: foundation before anything that imports it; the retrieval stack 
 9. **How does the `MAX_SEARCHES` count reset for each question, and who owns it?** Not decided. Assumed `Agent.run` resets a budget object created by `build_default_registry`; settled in 3.3.2 (inferred).
 10. **Where does the shared `clean_text` helper live?** Resolved: it lives in the top-level `text.py` (moved from `tools/_text.py` in spec 12), so `ingest/`, `retrieval/` and `tools/` can all import it without an import cycle.
 11. **Can the model set `top_k`?** Assumed yes, optionally, and capped at `TOP_K` (3.3.1; inferred).
-12. **Is a relevance score threshold used?** Not decided. Optional in 3.2.1 and decided from the measurements in 6.1.3 (inferred).
+12. **Is a relevance score threshold used?** Resolved 2026-12-22: no (`docs/retrieval-decisions.md`).
 13. **Are scanned PDFs supported (OCR)?** Assumed no: they are skipped with a warning (2.1.3, 2.2.4; inferred).
 14. **Full rebuild or incremental ingestion?** Assumed full rebuild (2.6.3; inferred).
 15. **Does the learner expect one spec per task under `context/specs/`?** Assumed yes, as in project 03: specs map one-to-one to roadmap tasks `1.1` through `6.4`.

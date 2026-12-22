@@ -15,6 +15,7 @@ from agentic_rag.errors import ConfigError
 
 DEFAULT_MAX_ITERATIONS = 10
 DEFAULT_MAX_SEARCHES = 5
+# TOP_K and the chunk settings were measured on 2026-12-22 (docs/retrieval-decisions.md).
 DEFAULT_TOP_K = 5
 DEFAULT_CHUNK_SIZE = 1000
 DEFAULT_CHUNK_OVERLAP = 200
