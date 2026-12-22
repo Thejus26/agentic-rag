@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from agentic_rag.errors import (
     EmbeddingError,
     LLMError,
@@ -10,8 +12,21 @@ from agentic_rag.errors import (
     ToolError,
 )
 from agentic_rag.llm import LLMClient
+from agentic_rag.logtext import safe_log_text
 from agentic_rag.models import Message, ToolRequest, ToolResult
-from agentic_rag.tools.registry import ToolRegistry
+from agentic_rag.tools.registry import MAX_TOOL_NAME_LOG_CHARS, ToolRegistry
+
+logger = logging.getLogger(__name__)
+
+_TRUNCATION_MARKER_TEMPLATE = "\n... [truncated, {n} more characters]"
+
+
+def _truncate(text: str, max_chars: int) -> str:
+    """Truncate text to at most max_chars code points, appending a marker if cut."""
+    if len(text) <= max_chars:
+        return text
+    removed = len(text) - max_chars
+    return text[:max_chars] + _TRUNCATION_MARKER_TEMPLATE.format(n=removed)
 
 
 class Agent:
@@ -87,6 +102,18 @@ class Agent:
         """Execute one tool request and convert expected failures into observations."""
         try:
             content = self._registry.execute(request.name, request.arguments)
+            is_error = False
         except (ToolError, RetrievalIndexError, EmbeddingError) as exc:
-            return ToolResult(tool_call_id=request.id, content=f"Error: {exc}", is_error=True)
-        return ToolResult(tool_call_id=request.id, content=content)
+            content, is_error = f"Error: {exc}", True
+        removed = len(content) - self._max_observation_chars
+        if removed > 0:
+            logger.warning(
+                "observation_truncated name=%s removed_chars=%d",
+                safe_log_text(request.name, MAX_TOOL_NAME_LOG_CHARS),
+                removed,
+            )
+        return ToolResult(
+            tool_call_id=request.id,
+            content=_truncate(content, self._max_observation_chars),
+            is_error=is_error,
+        )
