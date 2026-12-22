@@ -272,7 +272,7 @@
 - [x] **6.4.1** Write the `README.md` notes: what failed, what was learned about agentic versus basic retrieval, setup, ingest and run instructions, and a warning that the text of any document indexed or retrieved is sent to the embedding and LLM providers (inferred). (2h) Done when: the placeholder "(fill in as you build)" is gone.
 - [x] **6.4.2** Sync `project-structure.md`, `code-build.md` and `project-overview.md` (status, resolved open questions) with the final code. (2h) Done when: every module and command listed exists.
 - [x] **6.4.3** Update `.claude/rules/python-standards.md`, `.agents/rules/python-standards.md`, the `code-scanner` agent, `CLAUDE.md` and `AGENTS.md` (remove "proposed layout" and "to confirm" wording, add the chosen stack) so they agree with `context/coding-standards.md` (inferred; the source files do not mention it). (2h) Done when: they agree.
-- [ ] **6.4.4** Run the four gates on a fresh clone with a new `.venv`, and check `git ls-files` for `.env`, `.venv/`, `data/` contents and caches. (1.5h) Done when: all gates pass and none of those are tracked.
+- [x] **6.4.4** Run the four gates on a fresh clone with a new `.venv`, and check `git ls-files` for `.env`, `.venv/`, `data/` contents and caches. (1.5h) Done when: all gates pass and none of those are tracked.
 
 ---
 

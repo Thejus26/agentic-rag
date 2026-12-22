@@ -1,7 +1,7 @@
 # Project Overview: 04. Agentic RAG over your own documents
 
 - **Level:** Intermediate
-- **Status:** In progress (implementation complete; documentation close-out and fresh-clone check remaining)
+- **Status:** Complete
 - **Part of:** Agentic AI Learning Projects (see `../../README.md`)
 
 ## Purpose

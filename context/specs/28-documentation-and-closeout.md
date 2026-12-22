@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 6 > Task 6.4 (subtasks 6.4.1 to 6.4.4)
 - **Branch**: `docs/documentation-and-closeout`
 - **Estimate**: 7.5 h
-- **Status**: In progress
+- **Status**: Complete
 
 ## 1. Overview
 
