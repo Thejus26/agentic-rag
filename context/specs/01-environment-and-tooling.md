@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 1 > Task 1.1 (subtasks 1.1.1 to 1.1.6)
 - **Branch**: none for this task: it creates the repository, so its work becomes the initial commit on `main` (see section 10). Later specs use `feature/...` branches.
 - **Estimate**: 6 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

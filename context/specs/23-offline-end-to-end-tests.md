@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 5 > Task 5.3 (subtasks 5.3.1 to 5.3.6)
 - **Branch**: `feature/e2e-tests`
 - **Estimate**: 8 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

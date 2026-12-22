@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 2 > Task 2.2 (subtasks 2.2.1 to 2.2.5)
 - **Branch**: `feature/corpus-discovery-and-loaders`
 - **Estimate**: 8.5 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

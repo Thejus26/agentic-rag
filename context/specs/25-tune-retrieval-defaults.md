@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 6 > Task 6.1 (subtasks 6.1.1 to 6.1.3)
 - **Branch**: `feature/tune-retrieval-defaults`
 - **Estimate**: 6.5 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

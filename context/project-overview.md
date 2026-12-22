@@ -1,7 +1,7 @@
 # Project Overview: 04. Agentic RAG over your own documents
 
 - **Level:** Intermediate
-- **Status:** Not started
+- **Status:** In progress (implementation complete; documentation close-out and fresh-clone check remaining)
 - **Part of:** Agentic AI Learning Projects (see `../../README.md`)
 
 ## Purpose
@@ -40,13 +40,14 @@ For example: "What did I decide about the Q3 budget?" The agent searches, sees t
 - Agent frameworks (LangGraph, CrewAI, LangChain, LlamaIndex, etc.)
 
 ## Stack
-Retrieval stack decided on 2026-12-21 (reasons, risks and "revisit when" lines in `docs/retrieval-decisions.md`); the LLM provider is still open (see open questions):
+Final stack (reasons, risks and "revisit when" lines in `docs/retrieval-decisions.md` and `docs/llm-provider.md`):
 - Python 3.10+, hand-written tool-calling loop in `src/agentic_rag/` (no agent framework), reusing the loop from projects 01 and 02
-- Embedding model: local `fastembed==0.9.1` with `BAAI/bge-small-en-v1.5` (384-d, ONNX on CPU). Document text never leaves the machine and no `EMBEDDING_API_KEY` is needed
+- LLM provider: Groq (`openai/gpt-oss-120b` via `httpx`), see `docs/llm-provider.md`
+- Embedding model: local `fastembed==0.9.1` with `BAAI/bge-small-en-v1.5` (384-d, ONNX on CPU). Document text never leaves the machine during ingestion and no `EMBEDDING_API_KEY` is needed
 - Vector store: stdlib `sqlite3` + `numpy==2.2.6`, one `.db` file in `INDEX_DIR` holding chunks, vectors and the index manifest (embedding model, vector size, chunking settings)
 - PDF text extractor: `pypdf==7.4.2`
 - Tool argument validation: `jsonschema==4.26.0` (over pydantic, because tool schemas are already JSON schemas sent to the model)
-- Runtime dependencies in `requirements.txt` and dev dependencies in `requirements-dev.txt`, with pinned versions added only when a feature needs them (`pytest`, `ruff`, `mypy`, `jsonschema`, `python-dotenv`, `httpx` are the likely baseline, as in earlier projects)
+- Runtime dependencies in `requirements.txt` and dev dependencies in `requirements-dev.txt` with pinned versions
 - A small, git-ignored `data/` corpus for manual and live runs; pytest `tmp_path` corpora and indexes (with a fake embedder) for offline tests
 
 ## Deliverables
@@ -59,9 +60,9 @@ Retrieval stack decided on 2026-12-21 (reasons, risks and "revisit when" lines i
 `01-tool-calling-assistant` (core tool-calling loop) and `02-react-research-agent` (multi-step lookups, trace logging). It can also reuse the untrusted-content handling and error-as-observation ideas from `03-personal-file-assistant`.
 
 ## Open questions
-- Which documents form the corpus?
+- **Resolved**: Which documents form the corpus? Throwaway sample `.txt`, `.md`, and `.pdf` documents in git-ignored `data/corpus/` for live runs, and `tmp_path` corpora from the `corpus` fixture in `tests/` for offline tests. See `docs/retrieval-decisions.md` and `tests/scenario_data.py`.
 - **Resolved**: Embedding model and vector store choice? Local `fastembed` + `BAAI/bge-small-en-v1.5`, `sqlite3` + `numpy`, `pypdf`. See `docs/retrieval-decisions.md`.
-- **Resolved (2026-12-22)**: Chunk size and overlap, and the default `TOP_K`? Measured: `CHUNK_SIZE=1000`, `CHUNK_OVERLAP=200`, `TOP_K=5`, no relevance threshold (see `docs/retrieval-decisions.md`).
-- **Resolved**: How should the relevance self-check work? The main model judges inside the loop (no extra grading call). See `docs/retrieval-decisions.md` (`## Relevance check`).
-- Which LLM provider and model for the agent loop?
-- Which test questions and expected answers make the basic-vs-agentic comparison fair?
+- **Resolved (2026-12-22)**: Chunk size and overlap, and the default `TOP_K`? Measured: `CHUNK_SIZE=1000`, `CHUNK_OVERLAP=200`, `TOP_K=5`, no relevance threshold (`min_score=None`). See `docs/retrieval-decisions.md`.
+- **Resolved**: How should the relevance self-check work? The main model judges inside the loop (no extra grading call). See `docs/retrieval-decisions.md` (`## Relevance check`) and spec 20.
+- **Resolved**: Which LLM provider and model for the agent loop? Groq with `openai/gpt-oss-120b`. See `docs/llm-provider.md` and spec 15.
+- **Resolved**: Which test questions and expected answers make the basic-vs-agentic comparison fair? `docs/question-set.json` (8 reviewed questions, 2 per kind) and `docs/comparison.md`. See specs 24 and 26.

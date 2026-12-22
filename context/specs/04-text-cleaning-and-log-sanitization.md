@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 1 > Task 1.4 (subtasks 1.4.1 to 1.4.3)
 - **Branch**: `feature/text-cleaning`
 - **Estimate**: 4 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

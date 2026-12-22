@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 2 > Task 2.1 (subtasks 2.1.1 to 2.1.4)
 - **Branch**: `feature/retrieval-stack-decision`
 - **Estimate**: 7 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

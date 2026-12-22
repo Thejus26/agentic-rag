@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 3 > Task 3.1 (subtasks 3.1.1 to 3.1.4)
 - **Branch**: `feature/tool-registry`
 - **Estimate**: 6.5 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 5 > Task 5.1 (subtasks 5.1.1 to 5.1.2), marked "(inferred)" in the roadmap
 - **Branch**: `feature/system-prompt`
 - **Estimate**: 3 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

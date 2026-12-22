@@ -100,7 +100,8 @@ def _settle_aside_dir(index_dir: Path, aside_dir: Path) -> None:
     logger.warning("Restored the previous index after an interrupted run")
 
 
-def _prepare_doc_chunks(doc: LoadedDocument, settings: Settings) -> list[Chunk]:
+def prepare_doc_chunks(doc: LoadedDocument, settings: Settings) -> list[Chunk]:
+    """Return the cleaned chunks of one document, exactly as ingestion stores them."""
     next_index = 0
     chunks: list[Chunk] = []
     for page in doc.pages:
@@ -196,7 +197,7 @@ def ingest_corpus(settings: Settings, embedder: EmbeddingClient) -> IngestReport
     try:
         store = create_store(building_dir, metadata, replace=False)
         for doc in loaded:
-            doc_chunks = _prepare_doc_chunks(doc, settings)
+            doc_chunks = prepare_doc_chunks(doc, settings)
             if not doc_chunks:
                 # Report it: otherwise a note that cleans to nothing silently vanishes.
                 logger.warning("Skipping %s: %s", safe_log_text(doc.source), REASON_NO_TEXT)

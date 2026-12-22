@@ -3,7 +3,7 @@
 - **Document**: `context/code-build.md`
 - **Component**: Environment, Dependencies, Testing Harness & Quality Gates
 - **Target Stack**: Python 3.10+, `.venv` virtual environment, pytest, ruff, mypy
-- **Status**: Planned build specification. The project has not started, so file contents below are the intended setup. Update this file as each decision in `project-overview.md` is settled.
+- **Status**: Implemented build specification. All runtime/dev dependencies, scripts, and quality gates are in place.
 - **Enforced by**: `.claude/rules/build.md` and the `guard-python-env.py` hook (mirrored in `.agents/`)
 
 ---
@@ -47,15 +47,15 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .\.venv\Scripts\python.exe -m pip install -e .     # makes `python -m agentic_rag` work from src/
 Copy-Item .env.example .env   # then put your real API key(s) in .env
-New-Item -ItemType Directory -Force data\corpus    # throwaway sample documents for manual runs
+.\.venv\Scripts\python.exe -m tests.sample_corpus data\corpus   # throwaway documents; needs an empty folder
 ```
 
-Planned contents (pin exact versions when each package is first added):
+Contents:
 
 | File | Contents |
 |---|---|
-| `requirements.txt` | Pinned now (spec 05, see `docs/retrieval-decisions.md` and spec 11): `python-dotenv==1.2.4`, `fastembed==0.9.1` (local embedder, pulls `onnxruntime`), `numpy==2.2.6` (vector math for the `sqlite3` store), `pypdf==7.4.2` (PDF text), `jsonschema==4.26.0` (tool argument validation). Added later when a feature needs it: `httpx` (LLM client). The store is stdlib `sqlite3`, so it adds no package. |
-| `requirements-dev.txt` | `pytest`, `ruff`, `mypy`, `types-jsonschema` (plus type stubs for any untyped runtime package). |
+| `requirements.txt` | `python-dotenv==1.2.4`, `fastembed==0.9.1` (local embedder, pulls `onnxruntime`), `numpy==2.2.6` (vector math for the `sqlite3` store), `pypdf==7.4.2` (PDF text), `jsonschema==4.26.0` (tool argument validation), `httpx==0.29.0` (LLM client). The store is stdlib `sqlite3`, so it adds no package. |
+| `requirements-dev.txt` | `pytest==9.2.0`, `ruff==0.17.8`, `mypy==2.5.0`, `types-jsonschema==4.26.0.20261220`. |
 | `.env.example` | Required: `LLM_API_KEY=your-key-here`, `MODEL_NAME=<llm-model>`, `EMBEDDING_MODEL=BAAI/bge-small-en-v1.5`, `CORPUS_DIR=data/corpus`, `INDEX_DIR=data/index` (relative paths resolve against the project root; use dedicated folders only). Optional commented defaults (`TOP_K`, `CHUNK_SIZE` and `CHUNK_OVERLAP` measured 2026-12-22): `MAX_ITERATIONS=10`, `MAX_SEARCHES`, `TOP_K`, `CHUNK_SIZE`, `CHUNK_OVERLAP`, `MAX_CHUNK_CHARS`, `MAX_OBSERVATION_CHARS=8000`, `MAX_INGEST_FILE_BYTES`, `MAX_PDF_PAGES`. `EMBEDDING_API_KEY` stays empty: the chosen embedder (`fastembed`) is local and needs no key. The first ingest run downloads the model (about 63 MB) into an explicit cache folder. |
 | `.gitignore` | `.venv/`, `.env`, `.env.*` (`!.env.example`), `data/`, `build/`, `dist/`, `__pycache__/`, `*.pyc`, `.pytest_cache/`, `.ruff_cache/`, `.mypy_cache/`, `graphify-out/`, `*.egg-info/`, `.agents/`, `.claude/` |
 
@@ -77,14 +77,16 @@ Offline tests need no key, no `CORPUS_DIR` and no `INDEX_DIR`: they build their 
 | **Build or rebuild the index** | `.\.venv\Scripts\python.exe scripts\ingest.py` (reads `CORPUS_DIR`, writes `INDEX_DIR`) |
 | **Ask the agent (interactive)** | `.\.venv\Scripts\python.exe -m agentic_rag` (answers from the index only) |
 | **Ask one question** | `.\.venv\Scripts\python.exe -m agentic_rag "What did I decide about the Q3 budget?"` (`-v` INFO, `-vv` DEBUG) |
+| **Check retrieval only** (no LLM calls) | `.\.venv\Scripts\python.exe scripts\eval_retrieval.py` |
 | **Compare basic vs. agentic RAG** | `.\.venv\Scripts\python.exe scripts\compare_basic_vs_agentic.py` |
 | **Live smoke test** (real LLM and embeddings, opt-in) | `.\.venv\Scripts\python.exe -m pytest -q -m live` |
 | **Run scripted live scenario** | `.\.venv\Scripts\python.exe scripts\run_live.py <scenario-id> "<question>" --out out.txt` |
+| **Scan transcripts for secrets and paths** | `.\.venv\Scripts\python.exe scripts\scan_transcripts.py` |
 | **Add a dependency** | install it with `.\.venv\Scripts\python.exe -m pip install <pkg>`, then pin it in the right requirements file |
 
 Never call the global `python`, `pip`, `pytest`, `ruff`, or `mypy`. The hook denies it.
 
-Planned CLI exit codes (match project 03): `0` ok, `1` LLM error, `2` usage error, `3` config error, `4` max steps reached, `5` index missing or incompatible, `6` embedding error, `130` interrupted (`Ctrl+C`).
+CLI exit codes (`cli.py`): `EXIT_OK = 0`, `EXIT_LLM_ERROR = 1`, `EXIT_USAGE = 2`, `EXIT_CONFIG = 3`, `EXIT_MAX_STEPS = 4`, `EXIT_INDEX = 5`, `EXIT_EMBEDDING = 6`, `EXIT_INTERRUPTED = 130`.
 
 ---
 
@@ -102,16 +104,17 @@ Two further checks are done by hand, before a feature that touches ingestion, re
 - **Scenario review**: run the scenarios from `docs/scenarios.md` (live, opt-in) against the throwaway `data/corpus/` documents: a question needing no search, one answered by a single search, one needing a rewritten query, one the documents cannot answer, and one against a document containing injected instructions. Read the retrieved chunks and the answers. Check that citations match what was retrieved and that "not found" is said when it should be. Save good and bad transcripts under `docs/transcripts/`.
 - **Notes**: add what failed and what you learned to `README.md` (this is a project deliverable), including the basic-vs-agentic comparison results.
 
-The planned `pyproject.toml` (`pip install -e .` uses the `[build-system]` and `[project]` tables):
+The `pyproject.toml`:
 
 ```toml
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentic-rag"
 version = "0.1.0"
+description = "Agentic RAG over your own documents"
 requires-python = ">=3.10"
 
 [tool.setuptools.packages.find]
@@ -120,20 +123,18 @@ where = ["src"]
 [tool.ruff]
 line-length = 100
 target-version = "py310"
-# Hook scripts are stdlib-only guard tooling, not part of the package.
 extend-exclude = [".claude", ".agents"]
 
 [tool.ruff.format]
-# ruff also formats Python code blocks inside Markdown; keep the spec docs as written.
 exclude = ["*.md"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "S", "T20"]   # T20 flags print(); S flags eval/exec/shell=True
+select = ["E", "F", "I", "B", "UP", "S", "T20"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106"]       # assert, and fake keys in tests
-"src/agentic_rag/cli.py" = ["T201"]         # only cli.py may print
-"scripts/**" = ["T201"]                     # helper scripts may print
+"tests/**" = ["S101", "S105", "S106"]
+"src/agentic_rag/cli.py" = ["T201"]
+"scripts/**" = ["T201"]
 
 [tool.mypy]
 python_version = "3.10"
@@ -144,11 +145,11 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = "-m 'not live' --strict-markers"
 markers = [
-    "live: marks tests that call a real LLM, embedding API or network (deselected by default)",
+    "live: marks tests that call live external APIs (deselected by default)",
 ]
 ```
 
-Add further `tests/**` ignores only when a test genuinely needs them, and keep each ignore as narrow as possible. If the chosen vector store or PDF library ships without type hints, add a narrow `[[tool.mypy.overrides]]` for that module instead of loosening `strict`.
+Keep each `tests/**` ignore as narrow as possible. If a library ships without type hints, add a narrow `[[tool.mypy.overrides]]` for that module instead of loosening `strict`.
 
 ---
 

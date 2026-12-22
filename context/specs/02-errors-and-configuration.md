@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 1 > Task 1.2 (subtasks 1.2.1 to 1.2.5)
 - **Branch**: `feature/errors-and-configuration`
 - **Estimate**: 7.5 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

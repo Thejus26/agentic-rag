@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 4 > Task 4.4 (subtasks 4.4.1 to 4.4.2)
 - **Branch**: `feature/bounded-observations`
 - **Estimate**: 2 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

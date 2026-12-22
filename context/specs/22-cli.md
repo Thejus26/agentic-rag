@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 5 > Task 5.2 (subtasks 5.2.1 to 5.2.5)
 - **Branch**: `feature/cli`
 - **Estimate**: 8 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

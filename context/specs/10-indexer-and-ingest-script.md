@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 2 > Task 2.6 (subtasks 2.6.1 to 2.6.5)
 - **Branch**: `feature/indexer-and-ingest-script`
 - **Estimate**: 9.5 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

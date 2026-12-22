@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 2 > Task 2.5 (subtasks 2.5.1 to 2.5.5)
 - **Branch**: `feature/vector-store`
 - **Estimate**: 9 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

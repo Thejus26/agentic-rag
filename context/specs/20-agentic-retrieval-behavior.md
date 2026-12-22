@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 4 > Task 4.6 (subtasks 4.6.1 to 4.6.5)
 - **Branch**: `feature/agentic-retrieval-behavior`
 - **Estimate**: 9 h
-- **Status**: In progress
+- **Status**: Done
 
 ## 1. Overview
 

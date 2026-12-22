@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 3 > Task 3.3 (subtasks 3.3.1 to 3.3.5)
 - **Branch**: `feature/search-documents-tool`
 - **Estimate**: 8.5 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

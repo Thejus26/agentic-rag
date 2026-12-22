@@ -54,7 +54,7 @@ This is the standard workflow used for every feature, tool, or bug fix:
   - `fix/[fix-name]` (e.g., `fix/rewrite-loop`, `fix/encrypted-pdf-crash`)
   - `refactor/[module-name]` (e.g., `refactor/vector-store`)
 - Ask to delete the branch once merged into `master` (or `main`).
-- The enclosing git repository may be rooted above this folder. Always stage explicit paths inside this project; never `git add .` or `git add -A` from a parent directory.
+- This project has its own git repository. Always stage explicit paths inside this project; never `git add .` or `git add -A`.
 
 ---
 

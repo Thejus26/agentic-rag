@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 4 > Task 4.1 (subtasks 4.1.1 to 4.1.5)
 - **Branch**: `feature/llm-client`
 - **Estimate**: 9 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 4 > Task 4.5 (subtasks 4.5.1 to 4.5.2)
 - **Branch**: `feature/structured-logging`
 - **Estimate**: 3 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

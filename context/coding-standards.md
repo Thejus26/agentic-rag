@@ -54,7 +54,7 @@ import logging
 from pathlib import Path
 
 # 2. Third-party
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
 # 3. Local package
 from agentic_rag.errors import ToolExecutionError
@@ -94,7 +94,7 @@ Ingestion turns documents into an index. It is run on purpose (`scripts/ingest.p
 4. **Clean**: strip control and invisible characters and collapse whitespace (same helper idea as project 03's `clean_text`).
 5. **Embed and index**: embed in bounded batches through the `EmbeddingClient`, then write vectors plus chunk metadata to the store. The index records the embedding model name and the chunking settings it was built with.
 
-Starting values for `CHUNK_SIZE`, `CHUNK_OVERLAP` and `TOP_K` are decided by measurement on the sample corpus (see open questions in `project-overview.md`), then fixed in `config.py`.
+`CHUNK_SIZE=1000`, `CHUNK_OVERLAP=200` and `TOP_K=5` were chosen by measurement on the sample corpus (`docs/retrieval-decisions.md`) and are fixed in `config.py`. No relevance threshold is used.
 
 ### 4.3 The `search_documents` tool
 - **Input**: a `query` string (and optionally `top_k`, capped by `TOP_K`). Arguments are validated against the tool's JSON schema.
@@ -105,7 +105,7 @@ Starting values for `CHUNK_SIZE`, `CHUNK_OVERLAP` and `TOP_K` are decided by mea
 
 ### 4.4 Query rewriting and the relevance check
 - **Rewriting is the model's job**: the system prompt tells the model it may call `search_documents` again with a better query (different keywords, a narrower or broader question, a decomposed sub-question) when the first results do not answer the question. There is no code path that rewrites queries behind the model's back.
-- **Relevance self-check**: before answering from retrieved text, the model must judge whether the chunks actually answer the question. The mechanism (the main model judging inside the loop, or a separate grading call) is an open decision in `project-overview.md`. Whichever is chosen, a "not relevant" verdict leads to a rewrite or to an honest "not found".
+- **Relevance self-check**: before answering from retrieved text, the model must judge whether the chunks actually answer the question. The main model judges inside the loop; there is no separate grading call. A "not relevant" verdict leads to a rewrite or to an honest "not found".
 - **Bounded**: every search, including rewrites, counts toward `MAX_SEARCHES`. When the limit is reached, the tool returns a clear message and the model must answer with what it has, or say the documents do not contain the answer.
 - **Zero searches is valid**: a question the model can answer without the documents (or a greeting) needs no search.
 

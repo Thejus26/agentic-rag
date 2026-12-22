@@ -4,7 +4,7 @@ Guidance for AI coding agents working in this repository.
 
 ## Project
 
-**04. Agentic RAG over your own documents** (intermediate, status: not started). A learning project in the Agentic AI Learning Projects series.
+**04. Agentic RAG over your own documents** (intermediate, status: in progress, close-out). A learning project in the Agentic AI Learning Projects series.
 
 An agent that answers questions over your own PDFs or notes and **decides when to search, rewrites its queries, and checks whether the results actually answered the question**. The goal is learning the difference between basic RAG (always retrieve once) and agentic retrieval (the agent controls retrieval). Full scope: `context/project-overview.md`.
 
@@ -21,12 +21,19 @@ An agent that answers questions over your own PDFs or notes and **decides when t
 - Do not add a capability or dependency the overview does not list.
 - Never ingest or modify the user's real documents during development. Use a throwaway sample corpus for tests.
 
-### Open decisions (the user's to make)
-Corpus, embedding model, vector store, chunk size/overlap/`TOP_K`, relevance-check mechanism and LLM provider are undecided. See "Open questions" in `context/project-overview.md`. Present options with trade-offs, recommend one, and wait for the answer before building on it.
+### Final decisions
+- **Corpus:** throwaway `.txt`, `.md`, and `.pdf` files in git-ignored `data/corpus/` for live runs; `tmp_path` corpus fixture for offline tests.
+- **Embedding model:** local `fastembed==0.9.1` with `BAAI/bge-small-en-v1.5` (384-d, ONNX CPU).
+- **Vector store:** stdlib `sqlite3` + `numpy==2.2.6` (`index.db`).
+- **PDF extractor:** `pypdf==7.4.2`.
+- **Chunking / retrieval defaults:** `CHUNK_SIZE=1000`, `CHUNK_OVERLAP=200`, `TOP_K=5`, no `min_score` threshold (`None`).
+- **Relevance check:** main model judges inside the loop (no extra grading call).
+- **LLM provider:** Groq (`openai/gpt-oss-120b` via `httpx`).
+See `context/project-overview.md`, `docs/retrieval-decisions.md`, and `docs/llm-provider.md`.
 
 ## Setup and commands
 
-All Python runs through the project's `.venv`. Never use global `python`, `pip`, `pytest`, `ruff`, `mypy`, `pipx`, `conda`, `poetry` or `uv`. The only global use is `python -m venv .venv`. From the project root in PowerShell. The app, scripts and requirements files do not exist yet; these are the planned commands (full list in `context/code-build.md`):
+All Python runs through the project's `.venv`. Never use global `python`, `pip`, `pytest`, `ruff`, `mypy`, `pipx`, `conda`, `poetry` or `uv`. The only global use is `python -m venv .venv`. From the project root in PowerShell (full list in `context/code-build.md`):
 
 ```powershell
 python -m venv .venv                                                  # once
@@ -48,16 +55,16 @@ python -m venv .venv                                                  # once
 - Tests never call a real LLM or embedding API; use a fake LLM client and a fake embedder. A live smoke test must be marked `@pytest.mark.live` and skipped by default.
 - Secrets live in `.env` (via `python-dotenv`), never in source, logs, tests or commits. Commit `.env.example` with placeholders.
 - Add a dependency only when the current feature needs it; pin versions.
-- Git: the enclosing repo may be rooted above this folder. Stage explicit paths inside this project; never `git add .` or `-A`. Never stage `.venv/`, `.env`, `data/` (corpus or index), caches or `graphify-out/`. Ask before committing; use Conventional Commits.
+- Git: this project has its own repository. Stage explicit paths inside this project; never `git add .` or `-A`. Never stage `.venv/`, `.env`, `data/` (corpus or index), caches or `graphify-out/`. Ask before committing; use Conventional Commits.
 - Keep changes minimal and targeted, explain *why* for non-obvious decisions, and ask before large refactors.
 - Workflow, branching and commit rules: `context/ai-interaction.md`. Feature tracking: `context/current-feature.md`.
 
 ## Repository map
 
 - `context/project-overview.md`: scope and goals (source of truth).
-- `context/`: also `coding-standards.md`, `project-structure.md`, `code-build.md`, `ai-interaction.md`, `current-feature.md`, `feature-history.md`. `specs/` and `research/` are planned.
+- `context/`: also `coding-standards.md`, `project-structure.md`, `code-build.md`, `ai-interaction.md`, `current-feature.md`, `feature-history.md`, and `specs/`.
 - `.agents/`: local rules, skills, workflows and the `code-scanner` agent. `.claude/` is the equivalent local configuration for Claude Code. Both are meant to stay git-ignored.
-- Planned, not created yet: `src/agentic_rag/` (layout in `context/project-structure.md`), `tests/`, `scripts/` (`ingest.py`, `run_live.py`, `compare_basic_vs_agentic.py`), `docs/`, and `data/` (git-ignored sample corpus and index).
+- `src/agentic_rag/` (layout in `context/project-structure.md`), `tests/`, `scripts/` (`ingest.py`, `eval_retrieval.py`, `run_live.py`, `scan_transcripts.py`, `compare_basic_vs_agentic.py`), `docs/`, and `data/` (git-ignored sample corpus and index).
 - `README.md`: the project goal and the "what failed / what I learned" notes.
 
 ## Graphify

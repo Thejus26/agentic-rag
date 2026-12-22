@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 4 > Task 4.2 (subtasks 4.2.1 to 4.2.4)
 - **Branch**: `feature/agent-loop-core`
 - **Estimate**: 6.5 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

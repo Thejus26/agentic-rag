@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 3 > Task 3.4 (subtasks 3.4.1 to 3.4.2)
 - **Branch**: `feature/default-registry`
 - **Estimate**: 3 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

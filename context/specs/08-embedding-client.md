@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 2 > Task 2.4 (subtasks 2.4.1 to 2.4.4)
 - **Branch**: `feature/embedding-client`
 - **Estimate**: 7 h
-- **Status**: In progress (code and tests done, awaiting review)
+- **Status**: Done
 - **Decision applied (2026-12-21)**: spec 05 chose the local `fastembed` model, so requirements 6 to 9 (hosted) are dropped and 10 to 11 (local) apply. No `httpx`, API key, retries or response cap. In requirements 5 and 12, "embedding API" reads "embedding model"; messages are `could not load the embedding model`, `the embedding model failed`, `malformed reply from the embedding model`, `embedding size changed`. `build_embedding_client(settings, *, cache_dir=None)` has no `http_client`; `cache_dir` defaults to `data/model-cache`. `EMBEDDING_BATCH_SIZE = 32`.
 
 ## 1. Overview

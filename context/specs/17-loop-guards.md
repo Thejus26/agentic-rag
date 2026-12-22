@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 4 > Task 4.3 (subtasks 4.3.1 to 4.3.4)
 - **Branch**: `feature/loop-guards`
 - **Estimate**: 4.5 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 6 > Task 6.2 (subtasks 6.2.1 to 6.2.5)
 - **Branch**: `feature/basic-vs-agentic-comparison`
 - **Estimate**: 10.5 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

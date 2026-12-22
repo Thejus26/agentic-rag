@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 2 > Task 2.3 (subtasks 2.3.1 to 2.3.3)
 - **Branch**: `feature/chunking`
 - **Estimate**: 5 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

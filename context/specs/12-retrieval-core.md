@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 3 > Task 3.2 (subtasks 3.2.1 to 3.2.4)
 - **Branch**: `feature/retrieval-core`
 - **Estimate**: 8 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

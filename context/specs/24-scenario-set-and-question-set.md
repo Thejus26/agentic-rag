@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 5 > Task 5.4 (subtasks 5.4.1 to 5.4.3)
 - **Branch**: `feature/scenario-set`
 - **Estimate**: 7 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 

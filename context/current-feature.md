@@ -1,18 +1,38 @@
-# Current Feature
+# Current Feature: documentation-and-closeout
 
 <!-- Loaded by /feature load -->
 
 ## Status
 
-Not Started
+In Progress
 
 ## Goals
 
-<!-- Measurable criteria and deliverables for the feature -->
+Spec: `context/specs/28-documentation-and-closeout.md` (roadmap Task 6.4). Branch: `docs/documentation-and-closeout`. Estimate 7.5 h.
+
+1. **M1, `README.md` (6.4.1)**: keep title, level, goal and "You'll learn"; remove `(fill in as you build)`. Add Setup, Ingest, Usage (single question, interactive, `-v`, `-vv`, exit codes), Sample corpus, Safety model, Privacy warning (FR5), "Notes: what failed / what I learned" (5+ entries: what happened, why, what I did) and Known limits (all of FR7; keep the vector store memory entry). Tell the user to point `CORPUS_DIR` only at documents they are willing to send to the providers (FR8).
+2. **M2, context sync (6.4.2)**: `project-overview.md` (status, open questions resolved with pointers, final stack), `project-structure.md`, `code-build.md`, `coding-standards.md`, `current-feature.md`, `feature-history.md`, `spec-roadmap.md` (ticks, Open Questions) and each spec's `Status`.
+3. **M2, reconciliation list (FR11)**: `build_default_registry` signature, location of `clean_text`, `ReadableStore` and `SearchBudget`, `retrieval/citations.py` additions, `MAX_QUERY_CHARS`, `EMBEDDING_BATCH_SIZE`, `min_score`, the scripts, `tests/helpers.py` and `tests/scenario_data.py`. Each ticked in the PR.
+4. **M3, agent configuration (6.4.3)**: both `python-standards.md` rules, both `code-scanner` definitions, `CLAUDE.md`, `AGENTS.md`; reconcile the "enclosing git repository" sentence (also in `ai-interaction.md` and both `build.md`).
+5. **M4, fresh clone (6.4.4)**: new `.venv`; `pytest -q`, `ruff check .`, `ruff format --check .`, `mypy src` all pass; `git ls-files` has no `.env`, `.venv/`, `data/`, caches or `graphify-out/`; `git status` clean. If a gate fails, fix and repeat from the start.
+
+### Key facts from the code
+- Exit codes (`cli.py`): `EXIT_OK=0`, `EXIT_LLM_ERROR=1`, `EXIT_USAGE=2`, `EXIT_CONFIG=3`, `EXIT_MAX_STEPS=4`, `EXIT_INDEX=5`, `EXIT_EMBEDDING=6`, `EXIT_INTERRUPTED=130`.
+- `config.py`: `EMBEDDING_BATCH_SIZE = 32`, `MAX_QUERY_CHARS = 500`.
+- `clean_text(text: str, max_chars: int) -> str` is in `text.py`; `ReadableStore` in `store.py`; `SearchBudget` in `tools/search_documents.py`; `build_default_registry` in `tools/__init__.py`.
+- `min_score` is a parameter in `retrieval/search.py`; the tool passes `None` (no threshold adopted).
+- Source modules to check against the layouts: `evaluation.py`, `text.py`, `ingest/discover.py`, `retrieval/format.py`, `retrieval/search.py`.
 
 ## Notes
 
-<!-- Design constraints, module boundaries, API behavior, or tool-schema requirements -->
+- Documentation only, plus small corrections found while syncing. No features, CI, Docker or new dependencies; experiments are not re-run.
+- If documents disagree, the code and `project-overview.md` win. Check every claim in the notes against the file it cites.
+- **Fresh-clone blocker**: the committed `scripts/run_live.py` imports `prepare_doc_chunks`, but the committed `indexer.py` still defines `_prepare_doc_chunks`. The rename is uncommitted in `src/agentic_rag/ingest/indexer.py` and must be committed before M4.
+- `spec-roadmap.md` has 114 unticked boxes and none ticked, and most specs still say `Not started`: verify against code and history before ticking; never move a status backward.
+- `.claude/` and `.agents/` are git-ignored: M3 edits there do not reach the commit or the clone.
+- Editing `code-scanner` files: rewrite the whole frontmatter from the first line (a hook rejects partial edits).
+- M4 needs the work committed, which needs the user's approval. Remote: `origin` (GitHub).
+- Open for the user: how to recreate the sample corpus on a clone (a `tests/` writer function reusing the corpus fixture, or `docs/sample-corpus/`); whether to tag a release. Transcripts are already committed.
 
 ## History
 

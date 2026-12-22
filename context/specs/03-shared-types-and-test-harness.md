@@ -3,7 +3,7 @@
 - **Roadmap source**: `spec-roadmap.md`, Sprint 1 > Task 1.3 (subtasks 1.3.1 to 1.3.5)
 - **Branch**: `feature/shared-types-and-test-harness`
 - **Estimate**: 8.5 h
-- **Status**: Not started
+- **Status**: Done
 
 ## 1. Overview
 
